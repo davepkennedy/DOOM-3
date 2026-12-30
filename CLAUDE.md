@@ -51,7 +51,11 @@ XCode project at `neo/sys/osx/`.
 - **SSE assembly**: `neo/idlib/math/Simd_{MMX,3DNow,SSE,SSE2,SSE3}.cpp` is 32-bit MSVC inline assembly. `idlib.vcxproj` compiles these files with `/arch:IA32` (`NoExtensions`). Keep that: auto-vectorized code can use `ebx` as a frame register, which the assembly overwrites, and the compiler does not warn about it. x64 has to use `idSIMD_Generic`.
 - **Slower SSE routines**: three routines are inherited from `idSIMD_Generic` because the compiled C++ is faster, see `ID_SIMD_SLOWER_SSE` in `Simd_SSE.h`.
 - **Tic timing**: a tic is always 16 msec of game time (`USERCMD_MSEC`). With `r_swapInterval` set, single player tics are paced by the display refresh rate instead of 62.5 Hz (`r_syncTicsToDisplay`, `GLimp_UpdateDisplayTic` and `idCommonLocal::Async`). Network games keep the original timing.
+- **Video modes**: `r_mode` is an index into `r_vidModes` (`RenderSystem_init.cpp`) and is saved in config files, so only add modes at the end. `-1` is `r_customWidth` x `r_customHeight`, `-2` is the desktop resolution. The resolution list in the menu comes from the engine (`R_GetVideoModeChoices`, `idChoiceWindow`), not from `mainmenu.gui`, which is game data.
+- **Wide screens**: `r_aspectRatio` sets the field of view (0 = automatic from the resolution, 1 = 16:9, 2 = 16:10, 3 = 4:3). `r_guiAspect` sets the shape of full screen guis and console text (0 = stretched, 1 = 4:3 with the HUD at the screen edges, 2 = 4:3 with the HUD in the middle). All 2D drawing uses 640x480 coordinates, and `R_GetGuiScale` gives the horizontal correction. Which HUD windows move to an edge is decided by their position in the gui file (`HudScreenAnchor` in `ui/Window.cpp`).
+- **Mouse**: `in_rawMouse 1` (default) reads the mouse with raw input, 0 uses DirectInput (`win_input.cpp`).
 - **CD key check**: disabled with `ID_ENFORCE_KEY=0` in `_DoomDLL.props`.
+- **Expansion**: `d3xp/` is a separate copy of the game code, so most fixes in `game/` are needed there too. Both projects write `gamex86.dll` to the same folder and overwrite each other. Build `game-d3xp` with a different `OutDir` to keep the base game DLL.
 - **Never commit** game data or CD keys from `base/`. They are ignored by `.gitignore`.
 
 ## Testing
