@@ -12,7 +12,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Open `neo/doom.sln` in Visual Studio and build. The solution targets Win32 and supports these configurations: `Debug`, `Release`, `Dedicated Debug`, `Dedicated Release`, and variants with inlines/memory logging.
 
-Requirements: MSVC build tools, Microsoft DirectX SDK (June 2010). If the SDK is not at `C:\Program Files (x86)\Microsoft DirectX SDK (June 2010)`, update the project files.
+Requirements: Visual Studio with the v145 C++ toolset and a Windows 10/11 SDK. The old DirectX SDK (June 2010) is not needed.
+
+Output goes to `build/Win32/<Configuration>/` (`DOOM3.exe`, `gamex86.dll`). `idlib` is linked statically into both, so rebuild the engine **and** the game DLL after changing it. The game projects run `TypeInfo.exe` as a pre-build step to generate `GameTypeInfo.h`, which is not tracked.
+
+Only Win32 builds. The solution lists x64, but the projects have no x64 configurations and some code (such as `CPUCount` in `win_cpu.cpp`) does not compile for it.
 
 Projects in the solution:
 - **idlib** — static utility library (built first, linked by all others)
@@ -42,15 +46,24 @@ Key SCons options (saved between runs in `neo/site.conf`):
 
 XCode project at `neo/sys/osx/`.
 
-## Known Build Issues (MSVC / Modern Build Tools)
+## Things to Know Before Changing Code
 
-The codebase was originally written for VS 2010 and has several issues with modern MSVC:
+- **SSE assembly**: `neo/idlib/math/Simd_{MMX,3DNow,SSE,SSE2,SSE3}.cpp` is 32-bit MSVC inline assembly. `idlib.vcxproj` compiles these files with `/arch:IA32` (`NoExtensions`). Keep that: auto-vectorized code can use `ebx` as a frame register, which the assembly overwrites, and the compiler does not warn about it. x64 has to use `idSIMD_Generic`.
+- **Slower SSE routines**: three routines are inherited from `idSIMD_Generic` because the compiled C++ is faster, see `ID_SIMD_SLOWER_SSE` in `Simd_SSE.h`.
+- **Tic timing**: a tic is always 16 msec of game time (`USERCMD_MSEC`). With `r_swapInterval` set, single player tics are paced by the display refresh rate instead of 62.5 Hz (`r_syncTicsToDisplay`, `GLimp_UpdateDisplayTic` and `idCommonLocal::Async`). Network games keep the original timing.
+- **CD key check**: disabled with `ID_ENFORCE_KEY=0` in `_DoomDLL.props`.
+- **Never commit** game data or CD keys from `base/`. They are ignored by `.gitignore`.
 
-1. **`neo/idlib/math/Simd.h` line ~96** — `idSIMDProcessor` lacks a virtual destructor (C5205 warning, UB risk when deleting through base pointer).
-2. **`neo/idlib/math/Simd.cpp` lines ~1501, 1527** — Invalid adjacent string literal from `S_COLOR_RED` macro (C3688, compile error).
-3. **`neo/TypeInfo/main.cpp` lines ~272–280** — `SOURCE_CODE_BASE_FOLDER` macro produces invalid adjacent literal tokens (C3688, compile error).
-4. **`neo/framework/FileSystem.cpp` lines ~3598, 3644** — Accesses `_iobuf::_file` (CRT internal not exposed in modern UCRT). Replace with `_fileno(FILE*)`.
-5. **`neo/game.vcxproj`** — MSBuild post-build event command fails (MSB3073); inspect and fix the command's quoting/paths.
+## Testing
+
+There is no automated test suite. Useful console commands, which also work on the command line with a `+` prefix:
+
+- `testSIMD` — checks every SIMD routine against the generic version for correctness and speed (single player only)
+- `timeDemo demo1` — repeatable renderer benchmark, `timeDemoQuit demo1` writes the result to the log and quits. Set `r_swapInterval 0`. It does not cover physics or AI.
+- `com_forceGenericSIMD 1` — turns the SSE code off for comparison
+- `com_speeds 1`, `com_showTics 1` — frame timing and tics per frame
+
+To keep test runs away from the real settings and saves, pass `+set fs_savepath <temp folder>` and add `+set logFile 2` to get a `qconsole.log`.
 
 ## Architecture
 
@@ -83,7 +96,7 @@ The game interface is defined in `neo/framework/Game.h`. The engine loads `gamex
 - **Commands**: Registered via `cmdSystem->AddCommand()`; console-driven.
 - **Declarations**: Assets (materials, sounds, particle effects, entity defs, etc.) are text-based `.def`/`.mtr`/`.prt` files parsed by `idDeclManager`.
 - **File system**: Virtual filesystem over `.pk4` (zip) archives and loose files; `fileSystem->OpenFileRead()` etc.
-- **SIMD**: Abstracted via `idSIMDProcessor` with platform-specific subclasses (`idSIMD_SSE`, etc.) selected at startup.
+- **SIMD**: Abstracted via `idSIMDProcessor` with platform-specific subclasses (`idSIMD_SSE`, etc.) selected at startup (Win32 only).
 - **Memory**: Custom heap (`Heap.cpp`); `Mem_Alloc`/`Mem_Free` macros; `new`/`delete` overridden in debug builds.
 
 ### Game data
