@@ -35,6 +35,128 @@ If you have questions concerning this license or the applicable additional terms
 
 CGcontext cg_context;
 
+static idCVar r_glossLighting( "r_glossLighting", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "size and strength of highlights depend on the specular map, 0 = same highlight for all surfaces like the original" );
+
+// the light shader of the original game, r_glossLighting doesn't replace that of a mod
+static const int ORIGINAL_INTERACTION_LENGTH = 6059;
+static const unsigned int ORIGINAL_INTERACTION_CHECKSUM = 0x4fd351b6;
+static bool originalInteraction = false;
+static bool glossVertexProgram = false;
+static bool glossFragmentProgram = false;
+
+// replaces interaction.vfp with r_glossLighting, has the same parameters and textures except for the specular table
+static const char *GLOSS_INTERACTION_NAME = "glossInteraction.vfp";
+static const char *glossInteractionProgram =
+	"!!ARBvp1.0\n"
+	"OPTION ARB_position_invariant;\n"
+	"TEMP toLight, toView;\n"
+	"PARAM defaultTexCoord = { 0, 0.5, 0, 1 };\n"
+	"\n"
+	"# vectors to the light and to the viewer in texture space, normalized for each pixel\n"
+	"SUB toLight, program.env[4], vertex.position;\n"
+	"DP3 result.texcoord[0].x, vertex.attrib[9], toLight;\n"
+	"DP3 result.texcoord[0].y, vertex.attrib[10], toLight;\n"
+	"DP3 result.texcoord[0].z, vertex.attrib[11], toLight;\n"
+	"SUB toView, program.env[5], vertex.position;\n"
+	"DP3 result.texcoord[6].x, vertex.attrib[9], toView;\n"
+	"DP3 result.texcoord[6].y, vertex.attrib[10], toView;\n"
+	"DP3 result.texcoord[6].z, vertex.attrib[11], toView;\n"
+	"\n"
+	"# bump, diffuse and specular map\n"
+	"MOV result.texcoord[1], defaultTexCoord;\n"
+	"DP4 result.texcoord[1].x, vertex.attrib[8], program.env[10];\n"
+	"DP4 result.texcoord[1].y, vertex.attrib[8], program.env[11];\n"
+	"MOV result.texcoord[4], defaultTexCoord;\n"
+	"DP4 result.texcoord[4].x, vertex.attrib[8], program.env[12];\n"
+	"DP4 result.texcoord[4].y, vertex.attrib[8], program.env[13];\n"
+	"MOV result.texcoord[5], defaultTexCoord;\n"
+	"DP4 result.texcoord[5].x, vertex.attrib[8], program.env[14];\n"
+	"DP4 result.texcoord[5].y, vertex.attrib[8], program.env[15];\n"
+	"\n"
+	"# light falloff and projection\n"
+	"MOV result.texcoord[2], defaultTexCoord;\n"
+	"DP4 result.texcoord[2].x, vertex.position, program.env[9];\n"
+	"DP4 result.texcoord[3].x, vertex.position, program.env[6];\n"
+	"DP4 result.texcoord[3].y, vertex.position, program.env[7];\n"
+	"MOV result.texcoord[3].z, defaultTexCoord.x;\n"
+	"DP4 result.texcoord[3].w, vertex.position, program.env[8];\n"
+	"\n"
+	"MAD result.color, vertex.color, program.env[16], program.env[17];\n"
+	"END\n"
+	"\n"
+	"!!ARBfp1.0\n"
+	"OPTION ARB_precision_hint_nicest;\n"
+	"TEMP toLight, toView, halfAngle, normal, light, diffuse, specular, temp, power;\n"
+	"PARAM luminance = { 0.3, 0.59, 0.11, 0 };\n"
+	"# lowest exponent, range of the exponent, 1 / 12, strength of the reflection at small angles\n"
+	"PARAM gloss = { 9, 48, 0.0833333, 3 };\n"
+	"\n"
+	"DP3 temp.x, fragment.texcoord[0], fragment.texcoord[0];\n"
+	"RSQ temp.x, temp.x;\n"
+	"MUL toLight.xyz, fragment.texcoord[0], temp.x;\n"
+	"DP3 temp.x, fragment.texcoord[6], fragment.texcoord[6];\n"
+	"RSQ temp.x, temp.x;\n"
+	"MUL toView.xyz, fragment.texcoord[6], temp.x;\n"
+	"ADD halfAngle.xyz, toLight, toView;\n"
+	"DP3 temp.x, halfAngle, halfAngle;\n"
+	"MAX temp.x, temp.x, 0.0001;\n"
+	"RSQ temp.x, temp.x;\n"
+	"MUL halfAngle.xyz, halfAngle, temp.x;\n"
+	"\n"
+	"# x of the normal is in the alpha channel\n"
+	"TEX normal, fragment.texcoord[1], texture[1], 2D;\n"
+	"MOV normal.x, normal.a;\n"
+	"MAD normal.xyz, normal, 2, -1;\n"
+	"DP3 temp.x, normal, normal;\n"
+	"MAX temp.x, temp.x, 0.0001;\n"
+	"RSQ temp.x, temp.x;\n"
+	"MUL normal.xyz, normal, temp.x;\n"
+	"\n"
+	"# light that reaches the surface\n"
+	"DP3_SAT light, normal, toLight;\n"
+	"TXP temp, fragment.texcoord[3], texture[3], 2D;\n"
+	"MUL light, light, temp;\n"
+	"TXP temp, fragment.texcoord[2], texture[2], 2D;\n"
+	"MUL light, light, temp;\n"
+	"\n"
+	"TEX diffuse, fragment.texcoord[4], texture[4], 2D;\n"
+	"MUL diffuse, diffuse, program.env[0];\n"
+	"\n"
+	"# there are no gloss maps, but the specular map is bright where the surface is polished\n"
+	"TEX specular, fragment.texcoord[5], texture[5], 2D;\n"
+	"ADD specular, specular, specular;\n"
+	"DP3_SAT power.x, specular, luminance;\n"
+	"MAD power.x, power.x, gloss.y, gloss.x;\n"
+	"\n"
+	"# a smaller highlight is brighter, ( power + 1 ) / 12 has the same total as the original table\n"
+	"DP3_SAT temp.x, normal, halfAngle;\n"
+	"MAX temp.x, temp.x, 0.0001;\n"
+	"POW temp.x, temp.x, power.x;\n"
+	"MAD temp.y, power.x, gloss.z, gloss.z;\n"
+	"MUL temp.x, temp.x, temp.y;\n"
+	"\n"
+	"# more reflection when the light comes from the other side at a small angle\n"
+	"DP3_SAT temp.y, toView, halfAngle;\n"
+	"SUB temp.y, 1, temp.y;\n"
+	"MUL temp.z, temp.y, temp.y;\n"
+	"MUL temp.z, temp.z, temp.z;\n"
+	"MUL temp.z, temp.z, temp.y;\n"
+	"MAD temp.z, temp.z, gloss.w, 1;\n"
+	"MUL temp.x, temp.x, temp.z;\n"
+	"\n"
+	"MUL specular, specular, temp.x;\n"
+	"\n"
+	"# keep detail in the brightest highlights instead of clipping them\n"
+	"DP3 temp.x, specular, luminance;\n"
+	"MAD temp.x, temp.x, 0.3, 1;\n"
+	"RCP temp.x, temp.x;\n"
+	"MUL specular, specular, temp.x;\n"
+	"\n"
+	"MAD diffuse, specular, program.env[1], diffuse;\n"
+	"MUL diffuse, diffuse, light;\n"
+	"MUL result.color, diffuse, fragment.color;\n"
+	"END\n";
+
 static void cg_error_callback( void ) {
 	CGerror i = cgGetError();
 	common->Printf( "Cg error (%d): %s\n", i, cgGetErrorString(i) );
@@ -153,6 +275,11 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	if ( r_testARBProgram.GetBool() ) {
 		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_TEST );
 		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_TEST );
+	} else if ( r_glossLighting.GetBool() && originalInteraction && glossVertexProgram && glossFragmentProgram
+				&& !backEnd.vLight->lightShader->IsAmbientLight() ) {
+		// ambient lights have no direction and no highlights
+		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_GLOSS_INTERACTION );
+		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_GLOSS_INTERACTION );
 	} else {
 		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_INTERACTION );
 		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_INTERACTION );
@@ -339,6 +466,8 @@ static progDef_t	progs[MAX_GLPROGS] = {
 	{ GL_FRAGMENT_PROGRAM_ARB, FPROG_TEST, "test.vfp" },
 	{ GL_VERTEX_PROGRAM_ARB, VPROG_INTERACTION, "interaction.vfp" },
 	{ GL_FRAGMENT_PROGRAM_ARB, FPROG_INTERACTION, "interaction.vfp" },
+	{ GL_VERTEX_PROGRAM_ARB, VPROG_GLOSS_INTERACTION, "glossInteraction.vfp" },
+	{ GL_FRAGMENT_PROGRAM_ARB, FPROG_GLOSS_INTERACTION, "glossInteraction.vfp" },
 	{ GL_VERTEX_PROGRAM_ARB, VPROG_BUMPY_ENVIRONMENT, "bumpyEnvironment.vfp" },
 	{ GL_FRAGMENT_PROGRAM_ARB, FPROG_BUMPY_ENVIRONMENT, "bumpyEnvironment.vfp" },
 	{ GL_VERTEX_PROGRAM_ARB, VPROG_AMBIENT, "ambientLight.vfp" },
@@ -370,21 +499,38 @@ void R_LoadARBProgram( int progIndex ) {
 	char	*fileBuffer;
 	char	*buffer;
 	char	*start, *end;
+	bool	gloss = !idStr::Icmp( progs[progIndex].name, GLOSS_INTERACTION_NAME );
 
 	common->Printf( "%s", fullPath.c_str() );
 
+	if ( gloss ) {
+		if ( progs[progIndex].target == GL_VERTEX_PROGRAM_ARB ) {
+			glossVertexProgram = false;
+		} else {
+			glossFragmentProgram = false;
+		}
+	}
+
 	// load the program even if we don't support it, so
 	// fs_copyfiles can generate cross-platform data dumps
-	fileSystem->ReadFile( fullPath.c_str(), (void **)&fileBuffer, NULL );
-	if ( !fileBuffer ) {
+	int fileLength = fileSystem->ReadFile( fullPath.c_str(), (void **)&fileBuffer, NULL );
+	if ( !fileBuffer && !gloss ) {
 		common->Printf( ": File not found\n" );
 		return;
 	}
 
+	if ( !idStr::Icmp( progs[progIndex].name, "interaction.vfp" ) ) {
+		originalInteraction = ( fileLength == ORIGINAL_INTERACTION_LENGTH
+			&& MD5_BlockChecksum( fileBuffer, fileLength ) == ORIGINAL_INTERACTION_CHECKSUM );
+	}
+
 	// copy to stack memory and free
-	buffer = (char *)_alloca( strlen( fileBuffer ) + 1 );
-	strcpy( buffer, fileBuffer );
-	fileSystem->FreeFile( fileBuffer );
+	const char *source = fileBuffer ? fileBuffer : glossInteractionProgram;
+	buffer = (char *)_alloca( strlen( source ) + 1 );
+	strcpy( buffer, source );
+	if ( fileBuffer ) {
+		fileSystem->FreeFile( fileBuffer );
+	}
 
 	if ( !glConfig.isInitialized ) {
 		return;
@@ -450,6 +596,14 @@ void R_LoadARBProgram( int progIndex ) {
 	if ( ofs != -1 ) {
 		common->Printf( "\nGL_PROGRAM_ERROR_POSITION_ARB != -1 without error\n" );
 		return;
+	}
+
+	if ( gloss ) {
+		if ( progs[progIndex].target == GL_VERTEX_PROGRAM_ARB ) {
+			glossVertexProgram = true;
+		} else {
+			glossFragmentProgram = true;
+		}
 	}
 
 	common->Printf( "\n" );
