@@ -3879,10 +3879,27 @@ void idFileSystemLocal::FindDLL( const char *name, char _dllPath[ MAX_OSPATH ], 
 	if ( !serverPaks.Num() ) {
 #endif
 		// from executable directory first - this is handy for developement
-		dllPath = Sys_EXEPath( );
-		dllPath.StripFilename( );
-		dllPath.AppendPath( dllName );
-		dllFile = OpenExplicitFileRead( dllPath );
+		// the expansion and mods have their DLL in a sub directory with the name of the game
+		const char *games[2] = { fs_game.GetString(), fs_game_base.GetString() };
+		bool expansion = false;
+		for ( int i = 0; i < 2 && !dllFile; i++ ) {
+			if ( !games[i][0] || !idStr::Icmp( games[i], BASE_GAMEDIR ) ) {
+				continue;
+			}
+			dllPath = Sys_EXEPath( );
+			dllPath.StripFilename( );
+			dllPath.AppendPath( games[i] );
+			dllPath.AppendPath( dllName );
+			dllFile = OpenExplicitFileRead( dllPath );
+			expansion |= ( idStr::Icmp( games[i], "d3xp" ) == 0 );
+		}
+		// the DLL of the base game doesn't work with the expansion
+		if ( !dllFile && !expansion ) {
+			dllPath = Sys_EXEPath( );
+			dllPath.StripFilename( );
+			dllPath.AppendPath( dllName );
+			dllFile = OpenExplicitFileRead( dllPath );
+		}
 	}
 	if ( !dllFile ) {
 		if ( !serverPaks.Num() ) {

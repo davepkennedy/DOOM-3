@@ -14,7 +14,7 @@ Open `neo/doom.sln` in Visual Studio and build. The solution targets Win32 and s
 
 Requirements: Visual Studio with the v145 C++ toolset and a Windows 10/11 SDK. The old DirectX SDK (June 2010) is not needed.
 
-Output goes to `build/Win32/<Configuration>/` (`DOOM3.exe`, `gamex86.dll`). `idlib` is linked statically into both, so rebuild the engine **and** the game DLL after changing it. The game projects run `TypeInfo.exe` as a pre-build step to generate `GameTypeInfo.h`, which is not tracked.
+Output goes to `build/Win32/<Configuration>/`: `DOOM3.exe`, `gamex86.dll` (base game) and `d3xp/gamex86.dll` (expansion). `idlib` is linked statically into all three, so rebuild the engine **and** both game DLLs after changing it. The game projects run `TypeInfo.exe` as a pre-build step to generate `GameTypeInfo.h`, which is not tracked.
 
 Only Win32 builds. The solution lists x64, but the projects have no x64 configurations and some code (such as `CPUCount` in `win_cpu.cpp`) does not compile for it.
 
@@ -55,7 +55,7 @@ XCode project at `neo/sys/osx/`.
 - **Wide screens**: `r_aspectRatio` sets the field of view (0 = automatic from the resolution, 1 = 16:9, 2 = 16:10, 3 = 4:3). `r_guiAspect` sets the shape of full screen guis and console text (0 = stretched, 1 = 4:3 with the HUD at the screen edges, 2 = 4:3 with the HUD in the middle). All 2D drawing uses 640x480 coordinates, and `R_GetGuiScale` gives the horizontal correction. Which HUD windows move to an edge is decided by their position in the gui file (`HudScreenAnchor` in `ui/Window.cpp`).
 - **Mouse**: `in_rawMouse 1` (default) reads the mouse with raw input, 0 uses DirectInput (`win_input.cpp`).
 - **CD key check**: disabled with `ID_ENFORCE_KEY=0` in `_DoomDLL.props`.
-- **Expansion**: `d3xp/` is a separate copy of the game code, so most fixes in `game/` are needed there too. Both projects write `gamex86.dll` to the same folder and overwrite each other. Build `game-d3xp` with a different `OutDir` to keep the base game DLL.
+- **Expansion**: `d3xp/` is a separate copy of the game code, so most fixes in `game/` are needed there too. Start it with `+set fs_game d3xp`. `idFileSystemLocal::FindDLL` looks for `<fs_game>/gamex86.dll` next to the exe, then `<fs_game_base>/gamex86.dll`, then the base game DLL (never for `d3xp`), and then in the game folders. It needs the complete expansion data, including `d3xp/pak000.pk4`: with only the patch paks the engine crashes while loading the menu.
 - **Never commit** game data or CD keys from `base/`. They are ignored by `.gitignore`.
 
 ## Testing
