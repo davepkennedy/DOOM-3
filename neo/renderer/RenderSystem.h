@@ -273,6 +273,9 @@ void R_LightProjectionMatrix( const idVec3 &origin, const idPlane &rearPlane, id
 // used by the view shot taker
 void R_ScreenshotFilename( int &lastNumber, const char *base, idStr &fileName );
 
+// horizontal scale for full screen guis on wide screens, 1 = not scaled
+float R_GetGuiScale( void );
+
 // used by the resolution setting in the menu, names and values are r_mode choices
 void R_GetVideoModeChoices( int currentMode, idStrList &names, idStrList &values );
 

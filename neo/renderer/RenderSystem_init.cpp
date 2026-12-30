@@ -49,6 +49,7 @@ idCVar r_glDriver( "r_glDriver", "", CVAR_RENDERER, "\"opengl32\", etc." );
 idCVar r_useLightPortalFlow( "r_useLightPortalFlow", "1", CVAR_RENDERER | CVAR_BOOL, "use a more precise area reference determination" );
 idCVar r_multiSamples( "r_multiSamples", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "number of antialiasing samples" );
 idCVar r_mode( "r_mode", "3", CVAR_ARCHIVE | CVAR_RENDERER | CVAR_INTEGER, "video mode number, see listModes. -1 = r_customWidth x r_customHeight, -2 = desktop resolution" );
+idCVar r_guiAspect( "r_guiAspect", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "menus and HUD on wide screens:\n0 = stretched\n1 = 4:3 with the HUD at the edges of the screen\n2 = 4:3 with the HUD in the middle", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
 idCVar r_displayRefresh( "r_displayRefresh", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_NOCHEAT, "optional display refresh rate option for vid mode", 0.0f, 200.0f );
 idCVar r_fullscreen( "r_fullscreen", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "0 = windowed, 1 = full screen" );
 idCVar r_customWidth( "r_customWidth", "720", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "custom screen width. set r_mode to -1 to activate" );
@@ -676,6 +677,24 @@ void R_GetVideoModeChoices( int currentMode, idStrList &names, idStrList &values
 	}
 }
 
+
+/*
+==================
+R_GetGuiScale
+
+Horizontal scale that gives a full screen gui, which is made for 4:3, the right shape
+on a wider screen. Guis on surfaces in the world are not scaled.
+==================
+*/
+float R_GetGuiScale( void ) {
+	if ( r_guiAspect.GetInteger() == 0 || tr.guiRecursionLevel > 0 || com_editorActive ) {
+		return 1.0f;
+	}
+	if ( glConfig.vidWidth * 3 <= glConfig.vidHeight * 4 || glConfig.vidHeight <= 0 ) {
+		return 1.0f;
+	}
+	return ( glConfig.vidHeight * 4.0f ) / ( glConfig.vidWidth * 3.0f );
+}
 
 /*
 ==================

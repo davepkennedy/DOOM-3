@@ -396,6 +396,9 @@ protected:
 	idWinBool	noTime;					// 
 	idWinBool	visible;				// 
 	idWinBool	noEvents;
+	float		screenAnchor;				// horizontal position of a HUD window on wide screens
+	bool		screenAnchorChildren;		// full screen HUD window that only groups others
+	void		SetupScreenAnchors( void );
 	idWinRectangle rect;				// overall rect
 	idWinVec4	backColor;
 	idWinVec4	matColor;

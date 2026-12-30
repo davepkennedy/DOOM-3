@@ -149,6 +149,9 @@ void idDeviceContext::Clear() {
 	useFont = NULL;
 	activeFont = NULL;
 	mbcs = false;
+	screenFit.scale = 1.0f;
+	screenFit.anchor = 0.5f;
+	screenFit.hudEdges = false;
 }
 
 idDeviceContext::idDeviceContext() {
@@ -350,6 +353,12 @@ void idDeviceContext::DrawStretchPic(float x, float y, float w, float h, float s
 		verts[3].xyz -= origin;
 		verts[3].xyz *= mat;
 		verts[3].xyz += origin;
+	}
+
+	if ( screenFit.scale != 1.0f ) {
+		for ( int j = 0; j < 4; j++ ) {
+			verts[j].xyz[0] = ScreenX( verts[j].xyz[0] );
+		}
 	}
 
 	renderSystem->DrawStretchPic( &verts[0], &indexes[0], 4, 6, shader, ident );
@@ -561,6 +570,12 @@ void idDeviceContext::DrawStretchPicRotated(float x, float y, float w, float h, 
 		verts[i].xyz += origTrans;
 	}
 
+
+	if ( screenFit.scale != 1.0f ) {
+		for ( int j = 0; j < 4; j++ ) {
+			verts[j].xyz[0] = ScreenX( verts[j].xyz[0] );
+		}
+	}
 
 	renderSystem->DrawStretchPic( &verts[0], &indexes[0], 4, 6, shader, (angle == 0.0) ? false : true );
 }

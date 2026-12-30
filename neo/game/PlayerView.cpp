@@ -439,6 +439,7 @@ void idPlayerView::SingleView( idUserInterface *hud, const renderView_t *view ) 
 
 	// if the objective system is up, don't do normal drawing
 	if ( player->objectiveSystemOpen ) {
+		player->objectiveSystem->SetStateBool( "sideBars", true );
 		player->objectiveSystem->Redraw( gameLocal.time );
 		return;
 	}

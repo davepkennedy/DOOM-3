@@ -371,9 +371,31 @@ void idUserInterfaceLocal::Redraw( int _time ) {
 	}
 	if ( !loading && desktop ) {
 		time = _time;
-		uiManagerLocal.dc.PushClipRect( uiManagerLocal.screenRect );
+
+		// a gui can have a render window that shows other guis
+		idDeviceContext &dc = uiManagerLocal.dc;
+		const idDeviceContext::screenFit_t oldFit = dc.GetScreenFit();
+		idDeviceContext::screenFit_t fit;
+		fit.scale = R_GetGuiScale();
+		fit.anchor = 0.5f;
+		fit.hudEdges = ( fit.scale != 1.0f && state.GetBool( "hudEdges" ) && cvarSystem->GetCVarInteger( "r_guiAspect" ) == 1 );
+		dc.SetScreenFit( fit );
+
+		dc.PushClipRect( uiManagerLocal.screenRect );
 		desktop->Redraw( 0, 0 );
-		uiManagerLocal.dc.PopClipRect();
+		dc.PopClipRect();
+
+		dc.SetScreenFit( oldFit );
+
+		// nothing else is drawn next to the menus, and their windows can move out of the 4:3 area
+		if ( fit.scale != 1.0f && state.GetBool( "sideBars" ) ) {
+			const float width = SCREEN_WIDTH * ( 1.0f - fit.scale ) * 0.5f;
+			const idMaterial *white = declManager->FindMaterial( "_white" );
+			renderSystem->SetColor( colorBlack );
+			renderSystem->DrawStretchPic( 0, 0, width, SCREEN_HEIGHT, 0, 0, 1, 1, white );
+			renderSystem->DrawStretchPic( SCREEN_WIDTH - width, 0, width, SCREEN_HEIGHT, 0, 0, 1, 1, white );
+			renderSystem->SetColor( colorWhite );
+		}
 	}
 }
 

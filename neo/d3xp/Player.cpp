@@ -3194,6 +3194,8 @@ void idPlayer::DrawHUD( idUserInterface *_hud ) {
 
 	weapon.GetEntity()->UpdateGUI();
 
+	// on wide screens the health and ammo go to the edges of the screen
+	_hud->SetStateBool( "hudEdges", true );
 	_hud->Redraw( gameLocal.realClientTime );
 
 	// weapon targeting crosshair

@@ -74,6 +74,20 @@ public:
 
 	void				SetSize(float width, float height);
 
+	// Position of the 640x480 gui on a wide screen. The scale is horizontal, the anchor
+	// is 0 for the left edge of the screen, 0.5 for the middle and 1 for the right edge.
+	// With hudEdges the windows of the gui are moved to the edge they belong to.
+	typedef struct {
+		float			scale;
+		float			anchor;
+		bool			hudEdges;
+	} screenFit_t;
+
+	const screenFit_t &	GetScreenFit( void ) const { return screenFit; }
+	void				SetScreenFit( const screenFit_t &fit ) { screenFit = fit; }
+	void				SetScreenAnchor( float anchor ) { screenFit.anchor = anchor; }
+	float				ScreenX( float x ) const { return x * screenFit.scale + VIRTUAL_WIDTH * ( 1.0f - screenFit.scale ) * screenFit.anchor; }
+
 	const idMaterial	*GetScrollBarImage(int index);
 
 	void				DrawCursor(float *x, float *y, float size);
@@ -146,6 +160,8 @@ private:
 
 	float				vidHeight;
 	float				vidWidth;
+
+	screenFit_t			screenFit;
 
 	int					cursor;
 

@@ -78,6 +78,7 @@ protected:
 	float 			textAlignx;
 	float 			textAligny;
 	int				textShadow;
+	float			screenAnchor;		// horizontal position of a HUD window on wide screens
 
 	idWinStr		text;
 	idWinBool		visible;

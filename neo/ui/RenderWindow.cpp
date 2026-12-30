@@ -153,9 +153,9 @@ void idRenderWindow::Draw(int time, float x, float y) {
 	refdef.shaderParms[2] = 1;
 	refdef.shaderParms[3] = 1;
 
-	refdef.x = drawRect.x;
+	refdef.x = dc->ScreenX( drawRect.x );
 	refdef.y = drawRect.y;
-	refdef.width = drawRect.w;
+	refdef.width = dc->ScreenX( drawRect.x + drawRect.w ) - refdef.x;
 	refdef.height = drawRect.h;
 	refdef.fov_x = 90;
 	refdef.fov_y = 2 * atan((float)drawRect.h / drawRect.w) * idMath::M_RAD2DEG;

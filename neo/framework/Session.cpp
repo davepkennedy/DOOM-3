@@ -2373,6 +2373,7 @@ void idSessionLocal::Draw() {
 
 	if ( insideExecuteMapChange ) {
 		if ( guiLoading ) {
+			guiLoading->SetStateBool( "sideBars", true );
 			guiLoading->Redraw( com_frameTime );
 		}
 		if ( guiActive == guiMsg ) {
@@ -2397,6 +2398,8 @@ void idSessionLocal::Draw() {
 			game->Draw( GetLocalClientNum() );
 		}
 
+		// the menus replace the game view, except this one
+		guiActive->SetStateBool( "sideBars", guiActive != guiTakeNotes );
 		guiActive->Redraw( com_frameTime );
 	} else if ( readDemo ) {
 		rw->RenderScene( &currentDemoRenderView );

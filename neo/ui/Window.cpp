@@ -148,6 +148,8 @@ void idWindow::CommonInit() {
 	timeLine = -1;
 	textShadow = 0;
 	hover = false;
+	screenAnchor = 0.5f;
+	screenAnchorChildren = false;
 
 	for (int i = 0; i < SCRIPT_COUNT; i++) {
 		scripts[i] = NULL;
@@ -1259,13 +1261,21 @@ void idWindow::Redraw(float x, float y) {
 		DebugDraw(time, x, y);
 	}
 
+	const bool hudEdges = dc->GetScreenFit().hudEdges && ( ( flags & WIN_DESKTOP ) || screenAnchorChildren );
 	int c = drawWindows.Num();
 	for ( int i = 0; i < c; i++ ) {
+		if ( hudEdges ) {
+			dc->SetScreenAnchor( drawWindows[i].win ? drawWindows[i].win->screenAnchor : drawWindows[i].simp->screenAnchor );
+		}
 		if ( drawWindows[i].win ) {
 			drawWindows[i].win->Redraw( clientRect.x + xOffset, clientRect.y + yOffset );
 		} else {
 			drawWindows[i].simp->Redraw( clientRect.x + xOffset, clientRect.y + yOffset );
 		}
+	}
+
+	if ( hudEdges ) {
+		dc->SetScreenAnchor( 0.5f );
 	}
 
 	// Put transforms back to what they were before the children were processed
@@ -3872,8 +3882,65 @@ void idWindow::FixupParms() {
 	
 	if (flags & WIN_DESKTOP) {
 		CalcRects(0,0);
+		SetupScreenAnchors();
 	}
 
+}
+
+/*
+================
+HudScreenAnchor
+
+The HUD is made for 4:3. On a wide screen the parts at the left and right move to the
+edge of the screen, and the rest stays in the middle. The guis don't say what belongs
+where, so this has to go by the position in the file. Windows at the bottom are the ends
+of the health and ammo panels, and reach further to the middle.
+================
+*/
+static float HudScreenAnchor( const idRectangle &rect ) {
+	const float	left = rect.x;
+	const float	right = rect.x + idMath::Fabs( rect.w );	// negative if the image is mirrored
+	const float	center = ( left + right ) * 0.5f;
+
+	if ( rect.x == 0.0f && rect.y == 0.0f && rect.w == 0.0f && rect.h == 0.0f ) {
+		return 0.5f;		// hidden until a script moves it
+	}
+	if ( rect.y >= 450.0f && right - left < 300.0f ) {
+		if ( center < 280.0f ) {
+			return 0.0f;
+		}
+		if ( center > 360.0f ) {
+			return 1.0f;
+		}
+		return 0.5f;
+	}
+	if ( left >= 350.0f ) {
+		return 1.0f;
+	}
+	if ( right <= 290.0f || ( left <= 0.0f && right < 400.0f ) ) {
+		return 0.0f;
+	}
+	return 0.5f;
+}
+
+/*
+================
+idWindow::SetupScreenAnchors
+================
+*/
+void idWindow::SetupScreenAnchors( void ) {
+	for ( int i = 0; i < drawWindows.Num(); i++ ) {
+		if ( drawWindows[i].simp ) {
+			drawWindows[i].simp->screenAnchor = HudScreenAnchor( drawWindows[i].simp->rect );
+			continue;
+		}
+		idWindow *win = drawWindows[i].win;
+		win->screenAnchor = HudScreenAnchor( win->rect );
+		if ( win->rect.x() == 0.0f && win->rect.y() == 0.0f && win->rect.w() >= VIRTUAL_WIDTH && win->rect.h() >= VIRTUAL_HEIGHT ) {
+			win->screenAnchorChildren = true;
+			win->SetupScreenAnchors();
+		}
+	}
 }
 
 /*

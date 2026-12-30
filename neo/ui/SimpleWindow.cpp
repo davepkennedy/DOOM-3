@@ -53,6 +53,7 @@ idSimpleWindow::idSimpleWindow(idWindow *win) {
 	background = win->background;
 	flags = win->flags;
 	textShadow = win->textShadow;
+	screenAnchor = win->screenAnchor;
 
 	visible = win->visible;
 	text = win->text;
