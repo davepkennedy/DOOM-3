@@ -1308,7 +1308,9 @@ void idSoundWorldLocal::ReadFromSaveGame( idFile *savefile ) {
 			if ( soundSystemLocal.soundCache ) {
 				chan->leadinSample = soundSystemLocal.soundCache->FindSound( soundShader, false );
 			} else {
+				// there is nothing to play, so don't leave the channel active without a sample
 				chan->leadinSample = NULL;
+				chan->Stop();
 			}
 
 			// adjust the hardware start time
