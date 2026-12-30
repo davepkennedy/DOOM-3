@@ -676,6 +676,45 @@ static void PrintCDSError( int value ) {
 
 /*
 ===================
+GLimp_GetDesktopSize
+===================
+*/
+bool GLimp_GetDesktopSize( int &width, int &height ) {
+	DEVMODE	dm;
+
+	memset( &dm, 0, sizeof( dm ) );
+	dm.dmSize = sizeof( dm );
+
+	// CDS_FULLSCREEN mode changes are not written to the registry
+	if ( !EnumDisplaySettings( NULL, ENUM_REGISTRY_SETTINGS, &dm ) || !dm.dmPelsWidth || !dm.dmPelsHeight ) {
+		return false;
+	}
+	width = dm.dmPelsWidth;
+	height = dm.dmPelsHeight;
+	return true;
+}
+
+/*
+===================
+GLimp_IsModeSupported
+===================
+*/
+bool GLimp_IsModeSupported( int width, int height ) {
+	DEVMODE	dm;
+
+	memset( &dm, 0, sizeof( dm ) );
+	dm.dmSize = sizeof( dm );
+
+	for ( int i = 0; EnumDisplaySettings( NULL, i, &dm ); i++ ) {
+		if ( (int)dm.dmPelsWidth == width && (int)dm.dmPelsHeight == height && dm.dmBitsPerPel == 32 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===================
 GLW_SetFullScreen
 ===================
 */

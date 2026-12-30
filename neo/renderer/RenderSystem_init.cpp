@@ -48,7 +48,7 @@ idCVar r_inhibitFragmentProgram( "r_inhibitFragmentProgram", "0", CVAR_RENDERER 
 idCVar r_glDriver( "r_glDriver", "", CVAR_RENDERER, "\"opengl32\", etc." );
 idCVar r_useLightPortalFlow( "r_useLightPortalFlow", "1", CVAR_RENDERER | CVAR_BOOL, "use a more precise area reference determination" );
 idCVar r_multiSamples( "r_multiSamples", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "number of antialiasing samples" );
-idCVar r_mode( "r_mode", "3", CVAR_ARCHIVE | CVAR_RENDERER | CVAR_INTEGER, "video mode number" );
+idCVar r_mode( "r_mode", "3", CVAR_ARCHIVE | CVAR_RENDERER | CVAR_INTEGER, "video mode number, see listModes. -1 = r_customWidth x r_customHeight, -2 = desktop resolution" );
 idCVar r_displayRefresh( "r_displayRefresh", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_NOCHEAT, "optional display refresh rate option for vid mode", 0.0f, 200.0f );
 idCVar r_fullscreen( "r_fullscreen", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "0 = windowed, 1 = full screen" );
 idCVar r_customWidth( "r_customWidth", "720", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "custom screen width. set r_mode to -1 to activate" );
@@ -545,7 +545,9 @@ R_GetModeInfo
 r_mode is normally a small non-negative integer that
 looks resolutions up in a table, but if it is set to -1,
 the values from r_customWidth, amd r_customHeight
-will be used instead.
+will be used instead, and -2 selects the resolution of
+the desktop. The numbers are saved in config files, so
+only add modes at the end of the table.
 ====================
 */
 typedef struct vidmode_s {
@@ -563,6 +565,20 @@ vidmode_t r_vidModes[] = {
     { "Mode  6: 1152x864",		1152,	864 },
     { "Mode  7: 1280x1024",		1280,	1024 },
     { "Mode  8: 1600x1200",		1600,	1200 },
+    { "Mode  9: 1280x720",		1280,	720 },
+    { "Mode 10: 1280x800",		1280,	800 },
+    { "Mode 11: 1366x768",		1366,	768 },
+    { "Mode 12: 1440x900",		1440,	900 },
+    { "Mode 13: 1600x900",		1600,	900 },
+    { "Mode 14: 1680x1050",		1680,	1050 },
+    { "Mode 15: 1920x1080",		1920,	1080 },
+    { "Mode 16: 1920x1200",		1920,	1200 },
+    { "Mode 17: 2560x1080",		2560,	1080 },
+    { "Mode 18: 2560x1440",		2560,	1440 },
+    { "Mode 19: 2560x1600",		2560,	1600 },
+    { "Mode 20: 3440x1440",		3440,	1440 },
+    { "Mode 21: 3840x1600",		3840,	1600 },
+    { "Mode 22: 3840x2160",		3840,	2160 },
 };
 static int	s_numVidModes = ( sizeof( r_vidModes ) / sizeof( r_vidModes[0] ) );
 
@@ -573,6 +589,11 @@ static bool R_GetModeInfo( int *width, int *height, int mode ) {
 #endif
 	vidmode_t	*vm;
 
+#ifdef _WIN32
+	if ( mode == -2 ) {
+		return GLimp_GetDesktopSize( *width, *height );
+	}
+#endif
     if ( mode < -1 ) {
         return false;
 	}
@@ -596,6 +617,63 @@ static bool R_GetModeInfo( int *width, int *height, int mode ) {
 	}
 
     return true;
+}
+
+/*
+==================
+R_GetVideoModeChoices
+
+Fills the lists with the video modes to offer in the menu, ordered by size.
+The current mode is always included, even if the display doesn't report it.
+==================
+*/
+void R_GetVideoModeChoices( int currentMode, idStrList &names, idStrList &values ) {
+	int			i, j, width, height;
+	idList<int>	modes;
+
+	names.Clear();
+	values.Clear();
+
+	if ( R_GetModeInfo( &width, &height, -2 ) ) {
+		names.Append( "Desktop" );		// the menu has no space for the resolution
+		values.Append( "-2" );
+	}
+
+	// the menu never offered anything below 640x480
+	for ( i = 0; i < s_numVidModes; i++ ) {
+		const vidmode_t &mode = r_vidModes[i];
+
+		if ( i != currentMode ) {
+			if ( mode.width < 640 ) {
+				continue;
+			}
+#ifdef _WIN32
+			if ( !GLimp_IsModeSupported( mode.width, mode.height ) ) {
+				continue;
+			}
+#endif
+		}
+		for ( j = 0; j < modes.Num(); j++ ) {
+			const vidmode_t &other = r_vidModes[modes[j]];
+			if ( mode.width < other.width || ( mode.width == other.width && mode.height < other.height ) ) {
+				break;
+			}
+		}
+		modes.Insert( i, j );
+	}
+	for ( i = 0; i < modes.Num(); i++ ) {
+		names.Append( va( "%dx%d", r_vidModes[modes[i]].width, r_vidModes[modes[i]].height ) );
+		values.Append( va( "%d", modes[i] ) );
+	}
+
+	if ( values.FindIndex( va( "%d", currentMode ) ) < 0 ) {
+		if ( R_GetModeInfo( &width, &height, currentMode ) ) {
+			names.Append( va( "%dx%d", width, height ) );
+		} else {
+			names.Append( va( "Mode %d", currentMode ) );
+		}
+		values.Append( va( "%d", currentMode ) );
+	}
 }
 
 
@@ -635,7 +713,11 @@ void R_InitOpenGL( void ) {
 	//
 	for ( i = 0 ; i < 2 ; i++ ) {
 		// set the parameters we are trying
-		R_GetModeInfo( &glConfig.vidWidth, &glConfig.vidHeight, r_mode.GetInteger() );
+		if ( !R_GetModeInfo( &glConfig.vidWidth, &glConfig.vidHeight, r_mode.GetInteger() ) ) {
+			common->Printf( "...^3unknown r_mode %d^0\n", r_mode.GetInteger() );
+			r_mode.SetInteger( 3 );
+			R_GetModeInfo( &glConfig.vidWidth, &glConfig.vidHeight, r_mode.GetInteger() );
+		}
 
 		parms.width = glConfig.vidWidth;
 		parms.height = glConfig.vidHeight;
@@ -812,9 +894,15 @@ R_ListModes_f
 ==============
 */
 static void R_ListModes_f( const idCmdArgs &args ) {
-	int i;
+	int i, width, height;
 
 	common->Printf( "\n" );
+	if ( R_GetModeInfo( &width, &height, -2 ) ) {
+		common->Printf( "Mode -2: %dx%d (desktop)\n", width, height );
+	}
+	if ( R_GetModeInfo( &width, &height, -1 ) ) {
+		common->Printf( "Mode -1: %dx%d (r_customWidth x r_customHeight)\n", width, height );
+	}
 	for ( i = 0; i < s_numVidModes; i++ ) {
 		common->Printf( "%s\n", r_vidModes[i].description );
 	}

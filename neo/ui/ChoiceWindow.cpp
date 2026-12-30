@@ -226,6 +226,9 @@ void idChoiceWindow::UpdateChoice() {
 		}
 		ValidateChoice();
 	} else {
+		if ( IsVideoModeChoice() && ( !values.Num() || ( idStr::IsNumeric( cvarStr.c_str() ) && values.FindIndex( cvarStr.c_str() ) < 0 ) ) ) {
+			UpdateVideoModes();
+		}
 		// ChoiceType 1 stores current as a cvar string
 		int c = ( values.Num() ) ? values.Num() : choices.Num();
 		int i;
@@ -278,11 +281,23 @@ idWinVar *idChoiceWindow::GetWinVarByName(const char *_name, bool fixup, drawWin
 	return idWindow::GetWinVarByName(_name, fixup, owner);
 }
 
+bool idChoiceWindow::IsVideoModeChoice( void ) const {
+	return ( cvar != NULL && choiceType != 0 && idStr::Icmp( cvar->GetName(), "r_mode" ) == 0 );
+}
+
+void idChoiceWindow::UpdateVideoModes( void ) {
+	R_GetVideoModeChoices( atoi( cvarStr.c_str() ), choices, values );
+}
+
 // update the lists whenever the WinVar have changed
 void idChoiceWindow::UpdateChoicesAndVals( void ) {
 	idToken token;
 	idStr str2, str3;
 	idLexer src;
+
+	if ( IsVideoModeChoice() ) {
+		return;
+	}
 
 	if ( latchedChoices.Icmp( choicesStr ) ) {
 		choices.Clear();
@@ -355,6 +370,10 @@ void idChoiceWindow::PostParse() {
 	UpdateChoicesAndVals();
 
 	InitVars();
+	if ( IsVideoModeChoice() ) {
+		// replace the list from the gui
+		values.Clear();
+	}
 	UpdateChoice();
 	UpdateVars(false);
 
@@ -396,6 +415,10 @@ void idChoiceWindow::Draw(int time, float x, float y) {
 void idChoiceWindow::Activate( bool activate, idStr &act ) {
 	idWindow::Activate( activate, act );
 	if ( activate ) {
+		if ( IsVideoModeChoice() ) {
+			// the display may have changed
+			UpdateVideoModes();
+		}
 		// sets the gui state based on the current choice the window contains
 		UpdateChoice();
 	}

@@ -1348,6 +1348,14 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 
 	const HCURSOR hcurSave = ::SetCursor( LoadCursor( 0, IDC_WAIT ) );
 
+	// otherwise Windows scales the window and the modes don't match the real resolution
+	// (not declared because the project targets the Windows XP API)
+	typedef BOOL ( WINAPI *setProcessDPIAware_t )( void );
+	setProcessDPIAware_t setProcessDPIAware = (setProcessDPIAware_t)GetProcAddress( GetModuleHandle( "user32.dll" ), "SetProcessDPIAware" );
+	if ( setProcessDPIAware ) {
+		setProcessDPIAware();
+	}
+
 	Sys_SetPhysicalWorkMemory( 192 << 20, 1024 << 20 );
 
 	Sys_GetCurrentMemoryStatus( exeLaunchMemoryStats );

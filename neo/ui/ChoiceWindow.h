@@ -60,6 +60,10 @@ private:
 	void				UpdateVars( bool read, bool force = false );
 
 	void				UpdateChoicesAndVals( void );
+						// true if this window selects the resolution, the engine makes the list in that case
+						// because the one in the gui only has the 4:3 modes from 2004
+	bool				IsVideoModeChoice( void ) const;
+	void				UpdateVideoModes( void );
 	
 	int					currentChoice;
 	int					choiceType;

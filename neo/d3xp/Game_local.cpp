@@ -2663,6 +2663,16 @@ void idGameLocal::CalcFov( float base_fov, float &fov_x, float &fov_y ) const {
 	switch( r_aspectRatio.GetInteger() ) {
 	default :
 	case 0 :
+		// automatic, the shape of the screen
+		ratio_x = renderSystem->GetScreenWidth();
+		ratio_y = renderSystem->GetScreenHeight();
+		if ( ratio_x <= 0.0f || ratio_y <= 0.0f || idMath::Fabs( ratio_x / ratio_y - 4.0f / 3.0f ) < 0.01f ) {
+			fov_x = base_fov;
+			return;
+		}
+		break;
+
+	case 3 :
 		// 4:3
 		fov_x = base_fov;
 		return;

@@ -1085,6 +1085,12 @@ bool		GLimp_SetScreenParms( glimpParms_t parms );
 // will set up gl up with the new parms
 
 void		GLimp_Shutdown( void );
+#ifdef _WIN32
+// resolution of the desktop, also while the game has changed the display mode
+bool		GLimp_GetDesktopSize( int &width, int &height );
+// returns true if the display reports the resolution
+bool		GLimp_IsModeSupported( int width, int height );
+#endif
 // Destroys the rendering context, closes the window, resets the resolution,
 // and resets the gamma ramps.
 

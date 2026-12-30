@@ -179,7 +179,7 @@ void Sys_DoPreferences( void ) {
 				else if ( r > 1.55f )
 					cvarSystem->SetCVarInteger( "r_aspectRatio", 2 );	// 16:10
 				else
-					cvarSystem->SetCVarInteger( "r_aspectRatio", 0 );	// 4:3
+					cvarSystem->SetCVarInteger( "r_aspectRatio", 3 );	// 4:3
 				
 				r_stretched.SetBool( info.resFlags & kRes_Stretched );
 				cvarSystem->SetCVarInteger( "r_screen", GetScreenIndexForDisplayID( info.displayID ) );
