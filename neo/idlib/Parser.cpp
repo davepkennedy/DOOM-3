@@ -999,8 +999,9 @@ int idParser::Directive_include( void ) {
 		return false;
 	}
 	if (!script) {
+		// only returns if errors aren't fatal, and then the rest of the file is still useful
 		idParser::Error( "file '%s' not found", path.c_str() );
-		return false;
+		return true;
 	}
 	script->SetFlags( idParser::flags );
 	script->SetPunctuations( idParser::punctuations );

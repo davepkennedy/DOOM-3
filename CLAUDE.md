@@ -55,7 +55,7 @@ XCode project at `neo/sys/osx/`.
 - **Wide screens**: `r_aspectRatio` sets the field of view (0 = automatic from the resolution, 1 = 16:9, 2 = 16:10, 3 = 4:3). `r_guiAspect` sets the shape of full screen guis and console text (0 = stretched, 1 = 4:3 with the HUD at the screen edges, 2 = 4:3 with the HUD in the middle). All 2D drawing uses 640x480 coordinates, and `R_GetGuiScale` gives the horizontal correction. Which HUD windows move to an edge is decided by their position in the gui file (`HudScreenAnchor` in `ui/Window.cpp`).
 - **Mouse**: `in_rawMouse 1` (default) reads the mouse with raw input, 0 uses DirectInput (`win_input.cpp`).
 - **CD key check**: disabled with `ID_ENFORCE_KEY=0` in `_DoomDLL.props`.
-- **Expansion**: `d3xp/` is a separate copy of the game code, so most fixes in `game/` are needed there too. Start it with `+set fs_game d3xp`. `idFileSystemLocal::FindDLL` looks for `<fs_game>/gamex86.dll` next to the exe, then `<fs_game_base>/gamex86.dll`, then the base game DLL (never for `d3xp`), and then in the game folders. It needs the complete expansion data, including `d3xp/pak000.pk4`: with only the patch paks the engine crashes while loading the menu.
+- **Expansion**: `d3xp/` is a separate copy of the game code, so most fixes in `game/` are needed there too. Start it with `+set fs_game d3xp`. `idFileSystemLocal::FindDLL` looks for `<fs_game>/gamex86.dll` next to the exe, then `<fs_game_base>/gamex86.dll`, then the base game DLL (never for `d3xp`), and then in the game folders. It needs the complete expansion data, including `d3xp/pak000.pk4`: with only the patch paks, parts of the menu, the weapons and the maps are missing.
 - **Never commit** game data or CD keys from `base/`. They are ignored by `.gitignore`.
 
 ## Testing

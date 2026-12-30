@@ -249,6 +249,11 @@ void idWindow::CleanUp() {
 
 	// ensure the register list gets cleaned up
 	regList.Reset ( );
+
+	// these point to the variables that are deleted below. The expression registers stay,
+	// because savegames have their indexes
+	ops.Clear();
+	updateVars.Clear();
 	
 	// Cleanup the named events
 	namedEvents.DeleteContents(true);
@@ -2989,8 +2994,10 @@ int idWindow::ParseExpressionPriority( idParser *src, int priority, idWinVar *va
 			return o;
 		}
 		if (token == ":") {
+			// parsing the rest can add operations, which moves the list in memory
+			int opNum = oop - ops.Ptr();
 			a = ParseExpressionPriority( src, priority - 1, var );
-			oop->d = a;
+			ops[opNum].d = a;
 		}
 		return o;
 	}
