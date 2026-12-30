@@ -94,6 +94,8 @@ int				time_backend;			// renderSystem backend time
 int				com_frameTime;			// time for the current frame in milliseconds
 int				com_frameNumber;		// variable frame number
 volatile int	com_ticNumber;			// 60 hz tics
+volatile float	com_displayTicMsec = 0.0f;	// set by the platform layer when vsync is on
+volatile int	com_asyncWakeMsec = USERCMD_MSEC;
 int				com_editors;			// currently opened editor(s)
 bool			com_editorActive;		//  true if an editor has focus
 
@@ -2543,6 +2545,7 @@ static const int MAX_ASYNC_STATS = 1024;
 asyncStats_t	com_asyncStats[MAX_ASYNC_STATS];		// indexed by com_ticNumber
 int prevAsyncMsec;
 int	lastTicMsec;
+static double	lastTicFraction;		// sub-millisecond part of lastTicMsec
 
 void idCommonLocal::SingleAsyncTic( void ) {
 	// main thread code can prevent this from happening while modifying
@@ -2591,6 +2594,17 @@ void idCommonLocal::Async( void ) {
 		lastTicMsec = msec - USERCMD_MSEC;
 	}
 
+	// A tic is always USERCMD_MSEC of game time, but that is 62.5 hz in real time, which
+	// beats against a 60 hz display and shows up as a regular double tic with vsync on.
+	// When the platform layer reports a usable display rate, pace the tics with it instead.
+	// Network games keep their own time, so they are left alone.
+	const float	displayTicMsec = com_displayTicMsec;
+	const bool	displayLocked = displayTicMsec > 0.0f && com_preciseTic.GetBool()
+								&& com_timescale.GetFloat() == 1.0f && !idAsyncNetwork::IsActive();
+
+	// display periods aren't whole milliseconds, so they need a finer wakeup
+	com_asyncWakeMsec = displayLocked ? 1 : USERCMD_MSEC;
+
 	if ( !com_preciseTic.GetBool() ) {
 		// just run a single tic, even if the exact msec isn't precise
 		SingleAsyncTic();
@@ -2614,6 +2628,18 @@ void idCommonLocal::Async( void ) {
 			lastTicMsec = msec - 10*USERCMD_MSEC;
 		}
 	}
+
+	if ( displayLocked ) {
+		while ( lastTicMsec + lastTicFraction + displayTicMsec <= msec ) {
+			SingleAsyncTic();
+			lastTicFraction += displayTicMsec;
+			const int wholeMsec = (int)lastTicFraction;
+			lastTicMsec += wholeMsec;
+			lastTicFraction -= wholeMsec;
+		}
+		return;
+	}
+	lastTicFraction = 0.0;
 
 	while ( lastTicMsec + ticMsec <= msec ) {
 		SingleAsyncTic();

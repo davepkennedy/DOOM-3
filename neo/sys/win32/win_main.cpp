@@ -874,6 +874,8 @@ static void Sys_AsyncThread( void *parm ) {
 	int		wakeNumber;
 	int		startTime;
 
+	int		timerMsec = USERCMD_MSEC;
+
 	startTime = Sys_Milliseconds();
 	wakeNumber = 0;
 
@@ -899,6 +901,14 @@ static void Sys_AsyncThread( void *parm ) {
 
 
 		common->Async();
+
+		// the wakeup rate changes when the tics are locked to the display
+		if ( timerMsec != com_asyncWakeMsec ) {
+			timerMsec = com_asyncWakeMsec;
+			LARGE_INTEGER	t;
+			t.QuadPart = 0;
+			SetWaitableTimer( hTimer, &t, timerMsec, NULL, NULL, TRUE );
+		}
 	}
 }
 

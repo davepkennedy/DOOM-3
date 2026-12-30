@@ -47,8 +47,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "rc/AFEditor_resource.h"
 #include "rc/doom_resource.h"
 #include "../../renderer/tr_local.h"
+#include <dwmapi.h>
 
 static void		GLW_InitExtensions( void );
+
+idCVar r_syncTicsToDisplay( "r_syncTicsToDisplay", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "with r_swapInterval set, run single player game tics in step with the display refresh" );
 
 
 // WGL_ARB_extensions_string
@@ -990,6 +993,8 @@ void GLimp_Shutdown( void ) {
 		win32.renderThreadHandle = NULL;
 	}
 
+	com_displayTicMsec = 0.0f;
+
 	// restore gamma
 	GLimp_RestoreGamma();
 
@@ -997,6 +1002,100 @@ void GLimp_Shutdown( void ) {
 	QGL_Shutdown();
 }
 
+
+/*
+=====================
+GLimp_DisplayRefresh
+
+Returns the refresh rate in hz of the display the window is on, 0 if unknown.
+=====================
+*/
+static double GLimp_DisplayRefresh( void ) {
+	typedef HRESULT ( WINAPI *dwmTimingInfo_t )( HWND, DWM_TIMING_INFO * );
+	static dwmTimingInfo_t	dwmTimingInfo = NULL;
+	static bool				initialized = false;
+
+	if ( !initialized ) {
+		initialized = true;
+		HMODULE dwm = LoadLibraryA( "dwmapi.dll" );
+		if ( dwm ) {
+			dwmTimingInfo = (dwmTimingInfo_t)GetProcAddress( dwm, "DwmGetCompositionTimingInfo" );
+		}
+	}
+
+	// whole hz only: 59.94 is reported as 59
+	double			nominal = 0.0;
+	MONITORINFOEXA	monitor;
+	DEVMODEA		mode;
+	memset( &monitor, 0, sizeof( monitor ) );
+	memset( &mode, 0, sizeof( mode ) );
+	monitor.cbSize = sizeof( monitor );
+	mode.dmSize = sizeof( mode );
+	if ( GetMonitorInfoA( MonitorFromWindow( win32.hWnd, MONITOR_DEFAULTTONEAREST ), &monitor )
+		&& EnumDisplaySettingsA( monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode ) && mode.dmDisplayFrequency > 1 ) {
+		nominal = mode.dmDisplayFrequency;
+	}
+
+	// The compositor has the exact measured period, but only for one display,
+	// so only believe it if it agrees with the display we are on.
+	DWM_TIMING_INFO	timing;
+	LARGE_INTEGER	freq;
+	memset( &timing, 0, sizeof( timing ) );
+	timing.cbSize = sizeof( timing );
+	if ( dwmTimingInfo && SUCCEEDED( dwmTimingInfo( NULL, &timing ) ) && timing.qpcRefreshPeriod > 0
+		&& QueryPerformanceFrequency( &freq ) ) {
+		const double measured = (double)freq.QuadPart / (double)timing.qpcRefreshPeriod;
+		if ( nominal == 0.0 || fabs( measured - nominal ) < 1.5 ) {
+			return measured;
+		}
+	}
+	return nominal;
+}
+
+/*
+=====================
+GLimp_UpdateDisplayTic
+
+Picks the real time length of a game tic. A tic has to last a whole number of
+refreshes, and must stay close to the normal rate so the game speed doesn't
+noticeably change. 60, 120, 180 and 240 hz qualify; others keep the normal clock.
+=====================
+*/
+static void GLimp_UpdateDisplayTic( void ) {
+	static int	nextCheckMsec = 0;
+	const int	msec = Sys_Milliseconds();
+
+	if ( !r_syncTicsToDisplay.GetBool() || !r_swapInterval.GetInteger() || !wglSwapIntervalEXT ) {
+		com_displayTicMsec = 0.0f;
+		nextCheckMsec = 0;
+		return;
+	}
+	if ( msec < nextCheckMsec ) {
+		return;
+	}
+	nextCheckMsec = msec + 1000;
+
+	const double	normalHz = 1000.0 / USERCMD_MSEC;
+	const double	refresh = GLimp_DisplayRefresh();
+	const int		refreshesPerTic = (int)( refresh / normalHz + 0.5 );
+	float			ticMsec = 0.0f;
+
+	if ( refreshesPerTic >= 1 ) {
+		const double ticHz = refresh / refreshesPerTic;
+		if ( fabs( ticHz - normalHz ) <= normalHz * 0.06 ) {
+			ticMsec = (float)( 1000.0 / ticHz );
+		}
+	}
+
+	if ( fabs( ticMsec - com_displayTicMsec ) > 0.1f ) {
+		if ( ticMsec > 0.0f ) {
+			common->Printf( "game tics locked to display: %.2f hz refresh, %.3f msec per tic\n", refresh, ticMsec );
+		} else {
+			common->Printf( "game tics not locked to display: %.2f hz refresh\n", refresh );
+		}
+	}
+	com_displayTicMsec = ticMsec;
+}
 
 /*
 =====================
@@ -1015,6 +1114,8 @@ void GLimp_SwapBuffers( void ) {
 			wglSwapIntervalEXT( r_swapInterval.GetInteger() );
 		}
 	}
+
+	GLimp_UpdateDisplayTic();
 
 	qwglSwapBuffers( win32.hDC );
 

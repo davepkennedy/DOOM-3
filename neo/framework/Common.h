@@ -80,6 +80,8 @@ extern int			time_backend;			// renderer backend time
 
 extern int			com_frameTime;			// time for the current frame in milliseconds
 extern volatile int	com_ticNumber;			// 60 hz tics, incremented by async function
+extern volatile float	com_displayTicMsec;	// real msec per tic when locked to the display refresh, 0 = not locked
+extern volatile int	com_asyncWakeMsec;		// how often the async thread should wake up
 extern int			com_editors;			// current active editor(s)
 extern bool			com_editorActive;		// true if an editor has focus
 
