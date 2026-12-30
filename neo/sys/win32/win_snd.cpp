@@ -28,8 +28,15 @@ If you have questions concerning this license or the applicable additional terms
 #include "../../idlib/precompiled.h"
 #pragma hdrstop
 
-// DirectX SDK
-#include <DxErr.h>
+// DxErr.h replacement — DXTRACE_ERR logs in debug and always returns hr
+#ifndef DXTRACE_ERR
+#  ifdef _DEBUG
+#    define DXTRACE_ERR(str, hr) \
+        ( OutputDebugStringW(L"DXTRACE_ERR: " str L"\n"), (hr) )
+#  else
+#    define DXTRACE_ERR(str, hr) (hr)
+#  endif
+#endif
 
 #include <ks.h>
 #include <ksmedia.h>

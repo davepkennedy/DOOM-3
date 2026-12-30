@@ -11687,6 +11687,7 @@ void VPCALL idSIMD_SSE::BlendJoints( idJointQuat *joints, const idJointQuat *ble
 	}
 }
 
+#ifdef ID_SIMD_SLOWER_SSE
 /*
 ============
 idSIMD_SSE::ConvertJointQuatsToJointMats
@@ -11746,6 +11747,7 @@ void VPCALL idSIMD_SSE::ConvertJointQuatsToJointMats( idJointMat *jointMats, con
 		}
 	}
 }
+#endif /* ID_SIMD_SLOWER_SSE */
 
 /*
 ============
@@ -14566,6 +14568,7 @@ void VPCALL idSIMD_SSE::DeriveTangents( idPlane *planes, idDrawVert *verts, cons
 	}
 }
 
+#ifdef ID_SIMD_SLOWER_SSE
 /*
 ============
 idSIMD_SSE::DeriveUnsmoothedTangents
@@ -15085,6 +15088,7 @@ void VPCALL idSIMD_SSE::DeriveUnsmoothedTangents( idDrawVert *verts, const domin
 		a->tangents[1][2] = t5;
 	}
 }
+#endif /* ID_SIMD_SLOWER_SSE */
 
 /*
 ============
@@ -15540,6 +15544,7 @@ void VPCALL idSIMD_SSE::NormalizeTangents( idDrawVert *verts, const int numVerts
 	}
 }
 
+#ifdef ID_SIMD_SLOWER_SSE
 /*
 ============
 idSIMD_SSE::CreateTextureSpaceLightVectors
@@ -15967,6 +15972,7 @@ void VPCALL idSIMD_SSE::CreateTextureSpaceLightVectors( idVec3 *lightVectors, co
 
 #endif
 }
+#endif /* ID_SIMD_SLOWER_SSE */
 
 /*
 ============

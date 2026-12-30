@@ -30,6 +30,11 @@ If you have questions concerning this license or the applicable additional terms
 #pragma hdrstop
 
 #include "win_local.h"
+#include <winternl.h>
+
+// RtlCaptureStackBackTrace is exported from kernel32 but not always declared
+#pragma comment(lib, "kernel32.lib")
+extern "C" USHORT WINAPI RtlCaptureStackBackTrace( ULONG FramesToSkip, ULONG FramesToCapture, PVOID *BackTrace, PULONG BackTraceHash );
 #include <lmerr.h>
 #include <lmcons.h>
 #include <lmwksta.h>
@@ -642,79 +647,11 @@ void Sym_GetFuncInfo( long addr, idStr &module, idStr &funcName ) {
 
 /*
 ==================
-GetFuncAddr
-==================
-*/
-address_t GetFuncAddr( address_t midPtPtr ) {
-	long temp;
-	do {
-		temp = (long)(*(long*)midPtPtr);
-		if ( (temp&0x00FFFFFF) == PROLOGUE_SIGNATURE ) {
-			break;
-		}
-		midPtPtr--;
-	} while(true);
-
-	return midPtPtr;
-}
-
-/*
-==================
-GetCallerAddr
-==================
-*/
-address_t GetCallerAddr( long _ebp ) {
-	long midPtPtr;
-	long res = 0;
-
-	__asm {
-		mov		eax, _ebp
-		mov		ecx, [eax]		// check for end of stack frames list
-		test	ecx, ecx		// check for zero stack frame
-		jz		label
-		mov		eax, [eax+4]	// get the ret address
-		test	eax, eax		// check for zero return address
-		jz		label
-		mov		midPtPtr, eax
-	}
-	res = GetFuncAddr( midPtPtr );
-label:
-	return res;
-}
-
-/*
-==================
 Sys_GetCallStack
-
- use /Oy option
 ==================
 */
 void Sys_GetCallStack( address_t *callStack, const int callStackSize ) {
-#if 1 //def _DEBUG
-	int i;
-	long m_ebp;
-
-	__asm {
-		mov eax, ebp
-		mov m_ebp, eax
-	}
-	// skip last two functions
-	m_ebp = *((long*)m_ebp);
-	m_ebp = *((long*)m_ebp);
-	// list functions
-	for ( i = 0; i < callStackSize; i++ ) {
-		callStack[i] = GetCallerAddr( m_ebp );
-		if ( callStack[i] == 0 ) {
-			break;
-		}
-		m_ebp = *((long*)m_ebp);
-	}
-#else
-	int i = 0;
-#endif
-	while( i < callStackSize ) {
-		callStack[i++] = 0;
-	}
+	RtlCaptureStackBackTrace( 0, callStackSize, (void **)callStack, NULL );
 }
 
 /*

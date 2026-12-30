@@ -41,15 +41,20 @@ If you have questions concerning this license or the applicable additional terms
 // Win32
 #if defined(WIN32) || defined(_WIN32)
 
+#ifdef _M_X64
+#define	BUILD_STRING					"win-x64"
+#define	CPUSTRING						"x86_64"
+#else
 #define	BUILD_STRING					"win-x86"
-#define BUILD_OS_ID						0
 #define	CPUSTRING						"x86"
+#endif
+#define BUILD_OS_ID						0
 #define CPU_EASYARGS					1
 
 #define ALIGN16( x )					__declspec(align(16)) x
 #define PACKED
 
-#define _alloca16( x )					((void *)((((int)_alloca( (x)+15 )) + 15) & ~15))
+#define _alloca16( x )					((void *)((((uintptr_t)_alloca( (x)+15 )) + 15) & ~15))
 
 #define PATHSEPERATOR_STR				"\\"
 #define PATHSEPERATOR_CHAR				'\\'
