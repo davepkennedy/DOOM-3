@@ -590,6 +590,233 @@ bool IN_InitDIMouse( void ) {
 
 
 /*
+============================================================
+
+  RAW MOUSE INPUT
+
+  The window gets a WM_INPUT message for every report of the
+  mouse. The events are kept here until the mouse is polled,
+  in the same format as DirectInput. Motion is added up, so
+  events aren't lost if the game stalls.
+
+============================================================
+*/
+
+// the mouse is polled by the async thread with com_asyncInput
+static struct rawMouseSection_t {
+	CRITICAL_SECTION	section;
+						rawMouseSection_t( void ) { InitializeCriticalSection( &section ); }
+} rawMouseSection;
+
+class idRawMouseLock {
+public:
+						idRawMouseLock( void ) { EnterCriticalSection( &rawMouseSection.section ); }
+						~idRawMouseLock( void ) { LeaveCriticalSection( &rawMouseSection.section ); }
+};
+
+static DIDEVICEOBJECTDATA	rawEvents[ DINPUT_BUFFERSIZE ];
+static int					rawNumEvents;
+static int					rawDeltaX, rawDeltaY;		// motion since the last button event
+static int					rawWheel;					// part of a wheel step
+static bool					rawAbsoluteValid;
+static int					rawAbsoluteX, rawAbsoluteY;
+
+/*
+==========================
+IN_RawClear
+==========================
+*/
+static void IN_RawClear( void ) {
+	idRawMouseLock lock;
+
+	rawNumEvents = 0;
+	rawDeltaX = rawDeltaY = 0;
+	rawWheel = 0;
+	rawAbsoluteValid = false;
+}
+
+/*
+==========================
+IN_RawAddEvent
+==========================
+*/
+static void IN_RawAddEvent( DWORD offset, int data ) {
+	if ( rawNumEvents >= DINPUT_BUFFERSIZE ) {
+		return;
+	}
+	DIDEVICEOBJECTDATA &event = rawEvents[ rawNumEvents++ ];
+	memset( &event, 0, sizeof( event ) );
+	event.dwOfs = offset;
+	event.dwData = data;
+	event.dwTimeStamp = win32.sysMsgTime;
+}
+
+/*
+==========================
+IN_RawFlushMotion
+
+keeps the order of motion and buttons
+==========================
+*/
+static void IN_RawFlushMotion( void ) {
+	if ( rawDeltaX ) {
+		IN_RawAddEvent( DIMOFS_X, rawDeltaX );
+	}
+	if ( rawDeltaY ) {
+		IN_RawAddEvent( DIMOFS_Y, rawDeltaY );
+	}
+	rawDeltaX = rawDeltaY = 0;
+}
+
+/*
+==========================
+IN_RawMouseInput
+
+called for WM_INPUT
+==========================
+*/
+void IN_RawMouseInput( HRAWINPUT handle ) {
+	static const struct {
+		USHORT	down, up;
+		DWORD	offset;
+	} buttons[] = {
+		{ RI_MOUSE_LEFT_BUTTON_DOWN,	RI_MOUSE_LEFT_BUTTON_UP,	DIMOFS_BUTTON0 },
+		{ RI_MOUSE_RIGHT_BUTTON_DOWN,	RI_MOUSE_RIGHT_BUTTON_UP,	DIMOFS_BUTTON1 },
+		{ RI_MOUSE_MIDDLE_BUTTON_DOWN,	RI_MOUSE_MIDDLE_BUTTON_UP,	DIMOFS_BUTTON2 },
+		{ RI_MOUSE_BUTTON_4_DOWN,		RI_MOUSE_BUTTON_4_UP,		DIMOFS_BUTTON3 },
+		{ RI_MOUSE_BUTTON_5_DOWN,		RI_MOUSE_BUTTON_5_UP,		DIMOFS_BUTTON4 },
+	};
+	RAWINPUT	raw;
+	UINT		size = sizeof( raw );
+
+	if ( !win32.mouseRaw ) {
+		return;
+	}
+	if ( GetRawInputData( handle, RID_INPUT, &raw, &size, sizeof( RAWINPUTHEADER ) ) == (UINT)-1 || raw.header.dwType != RIM_TYPEMOUSE ) {
+		return;
+	}
+
+	const RAWMOUSE	&mouse = raw.data.mouse;
+	idRawMouseLock	lock;
+
+	if ( mouse.usFlags & MOUSE_MOVE_ABSOLUTE ) {
+		// remote desktops, virtual machines and tablets
+		const bool	virtualDesktop = ( mouse.usFlags & MOUSE_VIRTUAL_DESKTOP ) != 0;
+		const int	x = MulDiv( mouse.lLastX, GetSystemMetrics( virtualDesktop ? SM_CXVIRTUALSCREEN : SM_CXSCREEN ), 65536 );
+		const int	y = MulDiv( mouse.lLastY, GetSystemMetrics( virtualDesktop ? SM_CYVIRTUALSCREEN : SM_CYSCREEN ), 65536 );
+		if ( rawAbsoluteValid ) {
+			rawDeltaX += x - rawAbsoluteX;
+			rawDeltaY += y - rawAbsoluteY;
+		}
+		rawAbsoluteX = x;
+		rawAbsoluteY = y;
+		rawAbsoluteValid = true;
+	} else {
+		rawDeltaX += mouse.lLastX;
+		rawDeltaY += mouse.lLastY;
+	}
+
+	const USHORT flags = mouse.usButtonFlags;
+	if ( !flags ) {
+		return;
+	}
+	IN_RawFlushMotion();
+
+	for ( int i = 0; i < sizeof( buttons ) / sizeof( buttons[0] ); i++ ) {
+		DWORD offset = buttons[i].offset;
+		// raw input has the physical buttons
+		if ( i < 2 && GetSystemMetrics( SM_SWAPBUTTON ) ) {
+			offset = buttons[i ^ 1].offset;
+		}
+		if ( flags & buttons[i].down ) {
+			IN_RawAddEvent( offset, 0x80 );
+		}
+		if ( flags & buttons[i].up ) {
+			IN_RawAddEvent( offset, 0 );
+		}
+	}
+
+	if ( flags & RI_MOUSE_WHEEL ) {
+		// high resolution wheels send parts of a step
+		rawWheel += (SHORT)mouse.usButtonData;
+		const int steps = rawWheel / WHEEL_DELTA;
+		if ( steps ) {
+			IN_RawAddEvent( DIMOFS_Z, steps * WHEEL_DELTA );
+			rawWheel -= steps * WHEEL_DELTA;
+		}
+	}
+}
+
+/*
+==========================
+IN_RawPoll
+
+returns the number of events copied
+==========================
+*/
+static int IN_RawPoll( DIDEVICEOBJECTDATA *events ) {
+	// the messages were last read at the start of the frame, get the ones that came in since then.
+	// With com_asyncInput this is another thread, which can't read them
+	if ( win32.hWnd && GetWindowThreadProcessId( win32.hWnd, NULL ) == GetCurrentThreadId() ) {
+		MSG msg;
+		while ( PeekMessage( &msg, win32.hWnd, WM_INPUT, WM_INPUT, PM_REMOVE | PM_QS_INPUT ) ) {
+			if ( win32.sysMsgTime < (int)msg.time ) {
+				win32.sysMsgTime = msg.time;
+			}
+			DispatchMessage( &msg );
+		}
+	}
+
+	idRawMouseLock lock;
+
+	IN_RawFlushMotion();
+	const int numEvents = rawNumEvents;
+	memcpy( events, rawEvents, numEvents * sizeof( events[0] ) );
+	rawNumEvents = 0;
+	return numEvents;
+}
+
+/*
+==========================
+IN_RawRegister
+==========================
+*/
+static bool IN_RawRegister( bool enable ) {
+	RAWINPUTDEVICE device;
+
+	device.usUsagePage = 0x01;		// generic desktop
+	device.usUsage = 0x02;			// mouse
+	device.dwFlags = enable ? 0 : RIDEV_REMOVE;
+	device.hwndTarget = enable ? win32.hWnd : NULL;
+	return RegisterRawInputDevices( &device, 1, sizeof( device ) ) != FALSE;
+}
+
+/*
+==========================
+IN_RawConfineCursor
+
+The hidden cursor still moves with raw input. Keep it in the middle of the
+window, so clicks don't end up in another window.
+==========================
+*/
+static void IN_RawConfineCursor( void ) {
+	RECT	client, clip;
+	POINT	center;
+
+	if ( GetForegroundWindow() != win32.hWnd || !GetClientRect( win32.hWnd, &client ) ) {
+		return;
+	}
+	center.x = ( client.left + client.right ) / 2;
+	center.y = ( client.top + client.bottom ) / 2;
+	ClientToScreen( win32.hWnd, &center );
+	if ( GetClipCursor( &clip ) && clip.left == center.x && clip.top == center.y && clip.right == center.x + 1 && clip.bottom == center.y + 1 ) {
+		return;
+	}
+	SetRect( &clip, center.x, center.y, center.x + 1, center.y + 1 );
+	ClipCursor( &clip );
+}
+
+/*
 ==========================
 IN_ActivateMouse
 ==========================
@@ -598,7 +825,25 @@ void IN_ActivateMouse( void ) {
 	int i;
 	HRESULT hr;
 
-	if ( !win32.in_mouse.GetBool() || win32.mouseGrabbed || !win32.g_pMouse ) {
+	if ( !win32.in_mouse.GetBool() || win32.mouseGrabbed ) {
+		return;
+	}
+
+	if ( win32.in_rawMouse.GetBool() ) {
+		if ( !win32.hWnd ) {
+			return;
+		}
+		IN_RawClear();
+		if ( IN_RawRegister( true ) ) {
+			win32.mouseRaw = true;
+		} else {
+			common->Printf( "mouse: raw input failed, using DirectInput\n" );
+			win32.in_rawMouse.SetBool( false );
+			win32.in_rawMouse.ClearModified();
+		}
+	}
+
+	if ( !win32.mouseRaw && !win32.g_pMouse ) {
 		return;
 	}
 
@@ -607,6 +852,11 @@ void IN_ActivateMouse( void ) {
 		if ( ::ShowCursor( false ) < 0 ) {
 			break;
 		}
+	}
+
+	if ( win32.mouseRaw ) {
+		IN_RawConfineCursor();
+		return;
 	}
 
 	// we may fail to reacquire if the window has been recreated
@@ -627,11 +877,17 @@ IN_DeactivateMouse
 void IN_DeactivateMouse( void ) {
 	int i;
 
-	if (!win32.g_pMouse || !win32.mouseGrabbed ) {
+	if ( !win32.mouseGrabbed ) {
 		return;
 	}
 
-	win32.g_pMouse->Unacquire();
+	if ( win32.mouseRaw ) {
+		win32.mouseRaw = false;
+		IN_RawRegister( false );
+		ClipCursor( NULL );
+	} else if ( win32.g_pMouse ) {
+		win32.g_pMouse->Unacquire();
+	}
 
 	for ( i = 0; i < 10; i++ ) {
 		if ( ::ShowCursor( true ) >= 0 ) {
@@ -778,6 +1034,22 @@ void IN_Frame( void ) {
 		if ( !win32.activeApp ) {
 			shouldGrab = false;
 		}
+	}
+
+	if ( win32.in_rawMouse.IsModified() ) {
+		win32.in_rawMouse.ClearModified();
+		// grab again with the other method
+		IN_DeactivateMouse();
+	}
+
+	// DirectInput stops by itself when another window is active
+	if ( win32.in_rawMouse.GetBool() && !win32.activeApp ) {
+		shouldGrab = false;
+	}
+
+	if ( win32.mouseGrabbed && win32.mouseRaw && shouldGrab ) {
+		// Windows drops this when the focus changes, and the window can be moved
+		IN_RawConfineCursor();
 	}
 
 	if ( shouldGrab != win32.mouseGrabbed ) {
@@ -985,7 +1257,17 @@ int Sys_PollMouseInputEvents( void ) {
 	DWORD				dwElements;
 	HRESULT				hr;
 
-	if ( !win32.g_pMouse || !win32.mouseGrabbed ) {
+	if ( !win32.mouseGrabbed ) {
+		return 0;
+	}
+
+	if ( win32.mouseRaw ) {
+		dwElements = IN_RawPoll( polled_didod );
+		Sys_QueMouseEvents( dwElements );
+		return dwElements;
+	}
+
+	if ( !win32.g_pMouse ) {
 		return 0;
 	}
 

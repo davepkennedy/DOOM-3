@@ -433,6 +433,18 @@ LONG WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam ) {
 			WIN_Sizing(wParam, (RECT *)lParam);
 			break;
 
+		case WM_INPUT:
+			IN_RawMouseInput( (HRAWINPUT)lParam );
+			break;	// DefWindowProc has to clean up
+
+		case WM_XBUTTONDOWN:
+		case WM_XBUTTONUP:
+			if ( win32.mouseRaw ) {
+				// keep DefWindowProc from sending back / forward commands
+				return TRUE;
+			}
+			break;
+
 		case WM_RBUTTONDOWN:
 		case WM_RBUTTONUP:
 		case WM_MBUTTONDOWN:
@@ -441,6 +453,10 @@ LONG WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam ) {
 			break;
 		}
 		case WM_MOUSEWHEEL: {
+			if ( win32.mouseRaw ) {
+				// already in the raw input, DirectInput suppresses this message by itself
+				return 0;
+			}
 			int delta = GET_WHEEL_DELTA_WPARAM( wParam ) / WHEEL_DELTA;
 			int key = delta < 0 ? K_MWHEELDOWN : K_MWHEELUP;
 			delta = abs( delta );
