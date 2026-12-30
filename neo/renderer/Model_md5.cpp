@@ -34,6 +34,11 @@ If you have questions concerning this license or the applicable additional terms
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
+static idCVar r_smoothModels( "r_smoothModels", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "make characters and other animated models rounder, 0 = original triangles, 1 = 4 times as many, 2 = 16 times as many, used when a model is loaded", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
+static idCVar r_smoothModelsAngle( "r_smoothModelsAngle", "80", CVAR_RENDERER | CVAR_FLOAT, "r_smoothModels keeps edges with a larger angle than this sharp", 0, 180 );
+
+static const int MAX_SMOOTH_TRIS = 16384;		// don't make meshes with more triangles than this
+
 
 /***********************************************************************
 
@@ -63,6 +68,7 @@ idMD5Mesh::idMD5Mesh() {
 	shader			= NULL;
 	numTris			= 0;
 	deformInfo		= NULL;
+	smoothBase		= NULL;
 	surfaceNum		= 0;
 }
 
@@ -78,6 +84,346 @@ idMD5Mesh::~idMD5Mesh() {
 		R_FreeDeformInfo( deformInfo );
 		deformInfo = NULL;
 	}
+	if ( smoothBase ) {
+		R_FreeDeformInfo( smoothBase );
+		smoothBase = NULL;
+	}
+}
+
+/*
+====================
+idMD5Mesh::AddMirroredVerts
+
+R_BuildDeformInfo duplicates the vertexes at the seams of mirrored textures. Makes these
+normal vertexes with their own weights, so new vertexes can be added after them.
+====================
+*/
+void idMD5Mesh::AddMirroredVerts( void ) {
+	int i, j;
+	int numVerts = texCoords.Num();
+	idList<int> firstWeight;
+
+	firstWeight.SetNum( numVerts + 1 );
+	for ( i = j = 0; i < numVerts; i++ ) {
+		firstWeight[i] = j;
+		while ( weightIndex[j*2+1] == 0 ) {
+			j++;
+		}
+		j++;
+	}
+	firstWeight[numVerts] = j;
+
+	int newNumWeights = numWeights;
+	for ( i = 0; i < smoothBase->numMirroredVerts; i++ ) {
+		int v = smoothBase->mirroredVerts[i];
+		newNumWeights += firstWeight[v+1] - firstWeight[v];
+	}
+
+	idVec4 *allWeights = (idVec4 *) Mem_Alloc16( newNumWeights * sizeof( allWeights[0] ) );
+	int *allIndexes = (int *) Mem_Alloc16( newNumWeights * 2 * sizeof( allIndexes[0] ) );
+	memcpy( allWeights, scaledWeights, numWeights * sizeof( allWeights[0] ) );
+	memcpy( allIndexes, weightIndex, numWeights * 2 * sizeof( allIndexes[0] ) );
+	for ( i = 0; i < smoothBase->numMirroredVerts; i++ ) {
+		int v = smoothBase->mirroredVerts[i];
+		int count = firstWeight[v+1] - firstWeight[v];
+		memcpy( allWeights + numWeights, scaledWeights + firstWeight[v], count * sizeof( allWeights[0] ) );
+		memcpy( allIndexes + numWeights * 2, weightIndex + firstWeight[v] * 2, count * 2 * sizeof( allIndexes[0] ) );
+		numWeights += count;
+		idVec2 st = texCoords[v];
+		texCoords.Append( st );
+	}
+	Mem_Free16( scaledWeights );
+	Mem_Free16( weightIndex );
+	scaledWeights = allWeights;
+	weightIndex = allIndexes;
+}
+
+/*
+====================
+R_SmoothFindRoot
+====================
+*/
+static int R_SmoothFindRoot( idList<int> &parents, int i ) {
+	while ( parents[i] != i ) {
+		parents[i] = parents[parents[i]];
+		i = parents[i];
+	}
+	return i;
+}
+
+/*
+====================
+idMD5Mesh::Smooth
+
+Splits every triangle in four, and moves the new vertexes from the middle of the edge
+to the curve that fits the normals at both ends (a PN triangle edge). A new vertex gets
+the average of the joint weights of the edge, so it follows all animations.
+
+The original vertexes don't move. Edges with a sharp angle and open edges stay straight.
+A new vertex only depends on the edge, so the triangles at both sides always fit together,
+also where the texture coordinates are different.
+====================
+*/
+void idMD5Mesh::Smooth( idList<int> &tris, const idJointMat *joints ) {
+	typedef struct {
+		int		v[2];				// first vertexes with the position of the ends
+		int		face[2];
+		int		corner[2];			// the edge runs from this corner to the next one
+		int		numFaces;
+		bool	smooth;
+		int		firstWeight;
+		int		numWeights;
+	} smoothEdge_t;
+
+	int i, j, k;
+	int numVerts = texCoords.Num();
+	int numIndexes = tris.Num();
+	int numFaces = numIndexes / 3;
+	float minDot = idMath::Cos( DEG2RAD( idMath::ClampFloat( 0.0f, 180.0f, r_smoothModelsAngle.GetFloat() ) ) );
+
+	idList<idDrawVert> verts;
+	verts.SetNum( numVerts );
+	idDrawVert *alignedVerts = (idDrawVert *) Mem_Alloc16( numVerts * sizeof( idDrawVert ) );
+	TransformVerts( alignedVerts, joints );
+	for ( i = 0; i < numVerts; i++ ) {
+		verts[i].xyz = alignedVerts[i].xyz;
+	}
+	Mem_Free16( alignedVerts );
+
+	// find the first weight of each vertex
+	idList<int> firstWeight;
+	firstWeight.SetNum( numVerts + 1 );
+	for ( i = j = 0; i < numVerts; i++ ) {
+		firstWeight[i] = j;
+		while ( weightIndex[j*2+1] == 0 ) {
+			j++;
+		}
+		j++;
+	}
+	firstWeight[numVerts] = j;
+
+	// vertexes at the same position are the same point of the surface
+	idList<int> remap;
+	remap.SetNum( numVerts );
+	idHashIndex vertHash( 1024, numVerts );
+	for ( i = 0; i < numVerts; i++ ) {
+		int key = vertHash.GenerateKey( verts[i].xyz );
+		for ( j = vertHash.First( key ); j >= 0; j = vertHash.Next( j ) ) {
+			if ( verts[j].xyz == verts[i].xyz ) {
+				break;
+			}
+		}
+		if ( j < 0 ) {
+			vertHash.Add( key, i );
+			j = i;
+		}
+		remap[i] = j;
+	}
+
+	// find the edges
+	idList<idVec3> faceNormals;
+	idList<int> faceEdges;
+	idList<smoothEdge_t> edges;
+	faceNormals.SetNum( numFaces );
+	faceEdges.SetNum( numIndexes );
+	edges.SetGranularity( 1024 );
+	idHashIndex edgeHash( 1024, numIndexes );
+	for ( i = 0; i < numFaces; i++ ) {
+		const idVec3 &a = verts[tris[i*3+0]].xyz;
+		const idVec3 &b = verts[tris[i*3+1]].xyz;
+		const idVec3 &c = verts[tris[i*3+2]].xyz;
+		faceNormals[i] = ( c - a ).Cross( b - a );
+		faceNormals[i].Normalize();
+
+		for ( k = 0; k < 3; k++ ) {
+			int v0 = remap[tris[i*3+k]];
+			int v1 = remap[tris[i*3+(k+1)%3]];
+			int key = edgeHash.GenerateKey( Min( v0, v1 ), Max( v0, v1 ) );
+			for ( j = edgeHash.First( key ); j >= 0; j = edgeHash.Next( j ) ) {
+				if ( ( edges[j].v[0] == v0 && edges[j].v[1] == v1 ) || ( edges[j].v[0] == v1 && edges[j].v[1] == v0 ) ) {
+					break;
+				}
+			}
+			if ( j < 0 ) {
+				smoothEdge_t edge;
+				memset( &edge, 0, sizeof( edge ) );
+				edge.v[0] = v0;
+				edge.v[1] = v1;
+				j = edges.Append( edge );
+				edgeHash.Add( key, j );
+			}
+			smoothEdge_t &edge = edges[j];
+			if ( edge.numFaces < 2 ) {
+				edge.face[edge.numFaces] = i;
+				edge.corner[edge.numFaces] = i*3+k;
+			}
+			edge.numFaces++;
+			faceEdges[i*3+k] = j;
+		}
+	}
+
+	// connect the corners of triangles that share a normal, which don't have a sharp edge between them
+	idList<int> parents;
+	parents.SetNum( numIndexes );
+	for ( i = 0; i < numIndexes; i++ ) {
+		parents[i] = i;
+	}
+	for ( i = 0; i < edges.Num(); i++ ) {
+		smoothEdge_t &edge = edges[i];
+		if ( edge.numFaces != 2 || edge.v[0] == edge.v[1] ) {
+			continue;
+		}
+		// the triangles must run in opposite directions along the edge
+		if ( remap[tris[edge.corner[1]]] != edge.v[1] ) {
+			continue;
+		}
+		if ( faceNormals[edge.face[0]] * faceNormals[edge.face[1]] < minDot ) {
+			continue;
+		}
+		edge.smooth = true;
+		int start0 = edge.corner[0];
+		int end0 = edge.face[0]*3 + ( start0 + 1 ) % 3;
+		int start1 = edge.corner[1];
+		int end1 = edge.face[1]*3 + ( start1 + 1 ) % 3;
+		parents[R_SmoothFindRoot( parents, start0 )] = R_SmoothFindRoot( parents, end1 );
+		parents[R_SmoothFindRoot( parents, end0 )] = R_SmoothFindRoot( parents, start1 );
+	}
+
+	// add the face normals, weighted by the angle of the corner
+	idList<idVec3> normals;
+	normals.SetNum( numIndexes );
+	for ( i = 0; i < numIndexes; i++ ) {
+		normals[i].Zero();
+	}
+	for ( i = 0; i < numIndexes; i++ ) {
+		int face = i / 3;
+		const idVec3 &origin = verts[tris[i]].xyz;
+		idVec3 dir0 = verts[tris[face*3+(i+1)%3]].xyz - origin;
+		idVec3 dir1 = verts[tris[face*3+(i+2)%3]].xyz - origin;
+		dir0.Normalize();
+		dir1.Normalize();
+		normals[R_SmoothFindRoot( parents, i )] += faceNormals[face] * idMath::ACos( dir0 * dir1 );
+	}
+	for ( i = 0; i < numIndexes; i++ ) {
+		normals[i].Normalize();
+	}
+
+	// create the weights for the middle of each edge
+	idList<idVec4> newWeights;
+	idList<int> newJoints;
+	newWeights.SetGranularity( 4096 );
+	newJoints.SetGranularity( 4096 );
+	for ( i = 0; i < edges.Num(); i++ ) {
+		smoothEdge_t &edge = edges[i];
+
+		edge.firstWeight = newWeights.Num();
+		for ( k = 0; k < 2; k++ ) {
+			for ( j = firstWeight[edge.v[k]]; j < firstWeight[edge.v[k]+1]; j++ ) {
+				int n;
+				for ( n = edge.firstWeight; n < newWeights.Num(); n++ ) {
+					if ( newJoints[n] == weightIndex[j*2+0] ) {
+						break;
+					}
+				}
+				if ( n == newWeights.Num() ) {
+					newJoints.Append( weightIndex[j*2+0] );
+					newWeights.Append( vec4_origin );
+				}
+				newWeights[n] += scaledWeights[j] * 0.5f;
+			}
+		}
+		edge.numWeights = newWeights.Num() - edge.firstWeight;
+
+		if ( edge.smooth ) {
+			const idVec3 &normal0 = normals[R_SmoothFindRoot( parents, edge.corner[0] )];
+			const idVec3 &normal1 = normals[R_SmoothFindRoot( parents, edge.face[0]*3 + ( edge.corner[0] + 1 ) % 3 )];
+			idVec3 dir = verts[edge.v[1]].xyz - verts[edge.v[0]].xyz;
+			idVec3 offset = ( ( dir * normal1 ) * normal1 - ( dir * normal0 ) * normal0 ) * 0.125f;
+
+			// don't let bad normals create spikes
+			float maxOffset = dir.Length() * 0.2f;
+			if ( offset.LengthSqr() > maxOffset * maxOffset ) {
+				offset.Normalize();
+				offset *= maxOffset;
+			}
+
+			// move with the rotation of the joints
+			for ( j = edge.firstWeight; j < newWeights.Num(); j++ ) {
+				const idJointMat &joint = joints[newJoints[j] / sizeof( idJointMat )];
+				newWeights[j].ToVec3() += ( offset * joint.ToMat3().Transpose() ) * newWeights[j].w;
+			}
+		}
+	}
+
+	// create the new vertexes, one for each side of the edge if the original vertexes are different
+	idList<int> newVertEdge;
+	idList<int> newVertEnds;
+	idList<int> faceVerts;
+	newVertEdge.SetGranularity( 1024 );
+	newVertEnds.SetGranularity( 2048 );
+	texCoords.SetGranularity( 1024 );
+	faceVerts.SetNum( numIndexes );
+	idHashIndex newVertHash( 1024, numIndexes );
+	int newNumWeights = numWeights;
+	for ( i = 0; i < numIndexes; i++ ) {
+		int v0 = tris[i];
+		int v1 = tris[(i/3)*3+(i+1)%3];
+		int low = Min( v0, v1 );
+		int high = Max( v0, v1 );
+		int key = newVertHash.GenerateKey( low, high );
+		for ( j = newVertHash.First( key ); j >= 0; j = newVertHash.Next( j ) ) {
+			if ( newVertEnds[j*2+0] == low && newVertEnds[j*2+1] == high ) {
+				break;
+			}
+		}
+		if ( j < 0 ) {
+			j = newVertEdge.Append( faceEdges[i] );
+			newVertEnds.Append( low );
+			newVertEnds.Append( high );
+			smoothParents.Append( low );
+			smoothParents.Append( high );
+			newVertHash.Add( key, j );
+			idVec2 st = ( texCoords[low] + texCoords[high] ) * 0.5f;
+			texCoords.Append( st );
+			newNumWeights += edges[faceEdges[i]].numWeights;
+		}
+		faceVerts[i] = numVerts + j;
+	}
+
+	// create the new triangles
+	idList<int> newTris;
+	newTris.SetNum( numIndexes * 4 );
+	for ( i = 0; i < numFaces; i++ ) {
+		const int *v = &tris[i*3];
+		const int *m = &faceVerts[i*3];
+		int *out = &newTris[i*12];
+		out[0] = v[0];	out[1] = m[0];	out[2] = m[2];
+		out[3] = m[0];	out[4] = v[1];	out[5] = m[1];
+		out[6] = m[2];	out[7] = m[1];	out[8] = v[2];
+		out[9] = m[0];	out[10] = m[1];	out[11] = m[2];
+	}
+	tris = newTris;
+	numTris = tris.Num() / 3;
+
+	// add the new weights
+	idVec4 *allWeights = (idVec4 *) Mem_Alloc16( newNumWeights * sizeof( allWeights[0] ) );
+	int *allIndexes = (int *) Mem_Alloc16( newNumWeights * 2 * sizeof( allIndexes[0] ) );
+	memcpy( allWeights, scaledWeights, numWeights * sizeof( allWeights[0] ) );
+	memcpy( allIndexes, weightIndex, numWeights * 2 * sizeof( allIndexes[0] ) );
+	k = numWeights;
+	for ( i = 0; i < newVertEdge.Num(); i++ ) {
+		const smoothEdge_t &edge = edges[newVertEdge[i]];
+		for ( j = 0; j < edge.numWeights; j++, k++ ) {
+			allWeights[k] = newWeights[edge.firstWeight + j];
+			allIndexes[k*2+0] = newJoints[edge.firstWeight + j];
+			allIndexes[k*2+1] = ( j == edge.numWeights - 1 );
+		}
+	}
+	Mem_Free16( scaledWeights );
+	Mem_Free16( weightIndex );
+	scaledWeights = allWeights;
+	weightIndex = allIndexes;
+	numWeights = newNumWeights;
 }
 
 /*
@@ -224,6 +570,21 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 
 	parser.ExpectTokenString( "}" );
 
+	// materials with a deform, like eyes, need the original triangles
+	if ( shader->Deform() == DFRM_NONE ) {
+		for ( i = 0; i < r_smoothModels.GetInteger() && numTris > 0 && numTris * 4 <= MAX_SMOOTH_TRIS; i++ ) {
+			if ( i == 0 ) {
+				smoothBase = BuildDeformInfo( tris, joints, shader->UseUnsmoothedTangents() );
+				AddMirroredVerts();
+				for ( j = 0; j < smoothBase->numIndexes; j++ ) {
+					tris[j] = smoothBase->indexes[j];
+				}
+				smoothParents.SetGranularity( 1024 );
+			}
+			Smooth( tris, joints );
+		}
+	}
+
 	// update counters
 	c_numVerts += texCoords.Num();
 	c_numWeights += numWeights;
@@ -236,13 +597,22 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 	// build the information that will be common to all animations of this mesh:
 	// silhouette edge connectivity and normal / tangent generation information
 	//
+	deformInfo = BuildDeformInfo( tris, joints, smoothBase == NULL && shader->UseUnsmoothedTangents() );
+}
+
+/*
+====================
+idMD5Mesh::BuildDeformInfo
+====================
+*/
+struct deformInfo_s *idMD5Mesh::BuildDeformInfo( const idList<int> &tris, const idJointMat *joints, bool useUnsmoothedTangents ) {
 	idDrawVert *verts = (idDrawVert *) _alloca16( texCoords.Num() * sizeof( idDrawVert ) );
-	for ( i = 0; i < texCoords.Num(); i++ ) {
+	for ( int i = 0; i < texCoords.Num(); i++ ) {
 		verts[i].Clear();
 		verts[i].st = texCoords[i];
 	}
 	TransformVerts( verts, joints );
-	deformInfo = R_BuildDeformInfo( texCoords.Num(), verts, tris.Num(), tris.Ptr(), shader->UseUnsmoothedTangents() );
+	return R_BuildDeformInfo( texCoords.Num(), verts, tris.Num(), tris.Ptr(), useUnsmoothedTangents );
 }
 
 /*
@@ -312,6 +682,8 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 	tri->numSilEdges = deformInfo->numSilEdges;
 	tri->silEdges = deformInfo->silEdges;
 	tri->dominantTris = deformInfo->dominantTris;
+	tri->smoothBase = smoothBase;
+	tri->smoothParents = smoothParents.Ptr();
 	tri->numVerts = deformInfo->numOutputVerts;
 
 	if ( tri->verts == NULL ) {

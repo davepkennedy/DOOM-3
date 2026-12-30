@@ -137,6 +137,10 @@ typedef struct srfTriangles_s {
 	struct vertCache_s *		ambientCache;			// idDrawVert
 	struct vertCache_s *		lightingCache;			// lightingCache_t
 	struct vertCache_s *		shadowCache;			// shadowCache_t
+
+	// for models that were made rounder with r_smoothModels, not freed with the surface
+	const struct deformInfo_s *	smoothBase;				// the original triangles, which give the tangents
+	const int *					smoothParents;			// pairs of the vertexes that each added vertex is between
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

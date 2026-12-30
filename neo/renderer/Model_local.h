@@ -158,8 +158,13 @@ private:
 	const idMaterial *			shader;				// material applied to mesh
 	int							numTris;			// number of triangles
 	struct deformInfo_s *		deformInfo;			// used to create srfTriangles_t from base frames and new vertexes
+	struct deformInfo_s *		smoothBase;			// the original triangles if r_smoothModels added more, or NULL
+	idList<int>					smoothParents;		// pairs of the vertexes that each added vertex is between
 	int							surfaceNum;			// number of the static surface created for this mesh
 
+	struct deformInfo_s *		BuildDeformInfo( const idList<int> &tris, const idJointMat *joints, bool useUnsmoothedTangents );
+	void						AddMirroredVerts( void );
+	void						Smooth( idList<int> &tris, const idJointMat *joints );
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
 };

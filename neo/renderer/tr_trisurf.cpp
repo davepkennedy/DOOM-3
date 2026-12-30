@@ -1637,6 +1637,54 @@ void R_DeriveUnsmoothedTangents( srfTriangles_t *tri ) {
 
 /*
 ==================
+R_DeriveSmoothedTangents
+
+The normal maps are made for the tangents of the original triangles, so these are calculated
+first. The vertexes that r_smoothModels added get the average of the two they are between,
+without normalizing, just like the interpolation over the original triangle.
+==================
+*/
+static void R_DeriveSmoothedTangents( srfTriangles_t *tri ) {
+	int				i;
+	const deformInfo_t *info = tri->smoothBase;
+	idDrawVert *	verts = tri->verts;
+	srfTriangles_t	base;
+
+	if ( tri->tangentsCalculated ) {
+		return;
+	}
+
+	memset( &base, 0, sizeof( base ) );
+	base.numVerts = info->numOutputVerts;
+	base.verts = verts;
+	base.numIndexes = info->numIndexes;
+	base.indexes = info->indexes;
+	base.numDupVerts = info->numDupVerts;
+	base.dupVerts = info->dupVerts;
+	base.dominantTris = info->dominantTris;
+	R_DeriveTangents( &base, false );
+
+	int numAdded = tri->numVerts - tri->numMirroredVerts - base.numVerts;
+	idDrawVert *vert = verts + base.numVerts;
+	for ( i = 0; i < numAdded; i++, vert++ ) {
+		const idDrawVert &a = verts[tri->smoothParents[i*2+0]];
+		const idDrawVert &b = verts[tri->smoothParents[i*2+1]];
+		vert->normal = ( a.normal + b.normal ) * 0.5f;
+		vert->tangents[0] = ( a.tangents[0] + b.tangents[0] ) * 0.5f;
+		vert->tangents[1] = ( a.tangents[1] + b.tangents[1] ) * 0.5f;
+	}
+	for ( i = 0; i < tri->numMirroredVerts; i++, vert++ ) {
+		const idDrawVert &a = verts[tri->mirroredVerts[i]];
+		vert->normal = a.normal;
+		vert->tangents[0] = a.tangents[0];
+		vert->tangents[1] = a.tangents[1];
+	}
+
+	tri->tangentsCalculated = true;
+}
+
+/*
+==================
 R_DeriveTangents
 
 This is called once for static surfaces, and every frame for deforming surfaces
@@ -1647,6 +1695,11 @@ Builds tangents, normals, and face planes
 void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes ) {
 	int				i;
 	idPlane			*planes;
+
+	if ( tri->smoothBase != NULL ) {
+		R_DeriveSmoothedTangents( tri );
+		return;
+	}
 
 	if ( tri->dominantTris != NULL ) {
 		R_DeriveUnsmoothedTangents( tri );
