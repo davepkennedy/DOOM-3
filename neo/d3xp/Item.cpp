@@ -1420,6 +1420,9 @@ void idObjective::Event_CamShot( ) {
 			renderView_t fullView = *view;
 			fullView.width = SCREEN_WIDTH;
 			fullView.height = SCREEN_HEIGHT;
+			// the HUD and PDA show this in a 4:3 window, don't squeeze a wide view into it
+			const float tanX = idMath::Tan( DEG2RAD( fullView.fov_y * 0.5f ) ) * 4.0f / 3.0f;
+			fullView.fov_x = Min( fullView.fov_x, 2.0f * (float)RAD2DEG( idMath::ATan( tanX ) ) );
 
 #ifdef _D3XP
 			// HACK : always draw sky-portal view if there is one in the map, this isn't real-time

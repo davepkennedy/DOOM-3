@@ -165,7 +165,9 @@ void SCR_DrawTextRightAlign( float &y, const char *text, ... ) {
 	va_start( argptr, text );
 	int i = idStr::vsnPrintf( string, sizeof( string ), text, argptr );
 	va_end( argptr );
+	R_SetTextAnchor( 1.0f );
 	renderSystem->DrawSmallStringExt( 635 - i * SMALLCHAR_WIDTH, y + 2, string, colorWhite, true, localConsole.charSetShader );
+	R_SetTextAnchor( 0.0f );
 	y += SMALLCHAR_HEIGHT + 4;
 }
 
@@ -211,7 +213,9 @@ float SCR_DrawFPS( float y ) {
 		s = va( "%ifps", fps );
 		w = strlen( s ) * BIGCHAR_WIDTH;
 
+		R_SetTextAnchor( 1.0f );
 		renderSystem->DrawBigStringExt( 635 - w, idMath::FtoiFast( y ) + 2, s, colorWhite, true, localConsole.charSetShader);
+		R_SetTextAnchor( 0.0f );
 	}
 
 	return y + BIGCHAR_HEIGHT + 4;
@@ -955,8 +959,9 @@ void idConsoleLocal::DrawInput() {
 		if ( autoCompleteLength > 0 ) {
 			renderSystem->SetColor4( .8f, .2f, .2f, .45f );
 
-			renderSystem->DrawStretchPic( 2 * SMALLCHAR_WIDTH + consoleField.GetAutoCompleteLength() * SMALLCHAR_WIDTH,
-							y + 2, autoCompleteLength * SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT - 2, 0, 0, 0, 0, whiteShader );
+			const float scale = R_GetGuiScale();	// same as the characters
+			renderSystem->DrawStretchPic( ( 2 * SMALLCHAR_WIDTH + consoleField.GetAutoCompleteLength() * SMALLCHAR_WIDTH ) * scale,
+							y + 2, autoCompleteLength * SMALLCHAR_WIDTH * scale, SMALLCHAR_HEIGHT - 2, 0, 0, 0, 0, whiteShader );
 
 		}
 	}
@@ -1066,11 +1071,13 @@ void idConsoleLocal::DrawSolidConsole( float frac ) {
 	idStr version = va("%s.%i", ENGINE_VERSION, BUILD_NUMBER);
 	i = version.Length();
 
+	R_SetTextAnchor( 1.0f );
 	for ( x = 0; x < i; x++ ) {
 		renderSystem->DrawSmallChar( SCREEN_WIDTH - ( i - x ) * SMALLCHAR_WIDTH, 
 			(lines-(SMALLCHAR_HEIGHT+SMALLCHAR_HEIGHT/2)), version[x], localConsole.charSetShader );
 
 	}
+	R_SetTextAnchor( 0.0f );
 
 
 	// draw the text

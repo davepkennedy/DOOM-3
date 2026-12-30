@@ -687,13 +687,32 @@ on a wider screen. Guis on surfaces in the world are not scaled.
 ==================
 */
 float R_GetGuiScale( void ) {
-	if ( r_guiAspect.GetInteger() == 0 || tr.guiRecursionLevel > 0 || com_editorActive ) {
+	if ( r_guiAspect.GetInteger() == 0 || tr.guiRecursionLevel > 0 || tr.view43 || com_editorActive ) {
 		return 1.0f;
 	}
 	if ( glConfig.vidWidth * 3 <= glConfig.vidHeight * 4 || glConfig.vidHeight <= 0 ) {
 		return 1.0f;
 	}
 	return ( glConfig.vidHeight * 4.0f ) / ( glConfig.vidWidth * 3.0f );
+}
+
+/*
+==================
+R_SetTextAnchor
+==================
+*/
+void R_SetTextAnchor( float anchor ) {
+	tr.textAnchor = anchor;
+}
+
+/*
+==================
+R_Set43View
+==================
+*/
+float R_Set43View( bool enable ) {
+	tr.view43 = enable && glConfig.vidHeight > 0 && glConfig.vidWidth * 3 > glConfig.vidHeight * 4;
+	return tr.view43 ? ( glConfig.vidHeight * 4.0f ) / ( glConfig.vidWidth * 3.0f ) : 1.0f;
 }
 
 /*
@@ -2216,6 +2235,8 @@ void idRenderSystemLocal::Clear( void ) {
 	memset( renderCrops, 0, sizeof( renderCrops ) );
 	currentRenderCrop = 0;
 	guiRecursionLevel = 0;
+	view43 = false;
+	textAnchor = 0.0f;
 	guiModel = NULL;
 	demoGuiModel = NULL;
 	memset( gammaTable, 0, sizeof( gammaTable ) );

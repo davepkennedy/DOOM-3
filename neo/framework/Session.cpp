@@ -1979,10 +1979,13 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave ) {
 
 	// Write screenshot
 	if ( !autosave ) {
-		renderSystem->CropRenderSize( 320, 240, false );
+		// the menu shows this in a 4:3 window
+		const float width = R_Set43View( true );
+		renderSystem->CropRenderSize( idMath::Ftoi( 320 * width ), 240, false );
 		game->Draw( 0 );
 		renderSystem->CaptureRenderToFile( previewFile, true );
 		renderSystem->UnCrop();
+		R_Set43View( false );
 	}
 
 	// Write description, which is just a text file with

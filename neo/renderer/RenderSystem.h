@@ -276,6 +276,14 @@ void R_ScreenshotFilename( int &lastNumber, const char *base, idStr &fileName );
 // horizontal scale for full screen guis on wide screens, 1 = not scaled
 float R_GetGuiScale( void );
 
+// Text of the console on wide screens: the characters keep their shape and stay at this position,
+// 0 = left edge of the screen, 0.5 = middle, 1 = right edge. Set it back to 0 after drawing.
+void R_SetTextAnchor( float anchor );
+
+// Draws the middle 4:3 part of the view and unstretched guis, for savegame pictures. Returns the
+// part of the screen width to crop to.
+float R_Set43View( bool enable );
+
 // used by the resolution setting in the menu, names and values are r_mode choices
 void R_GetVideoModeChoices( int currentMode, idStrList &names, idStrList &values );
 

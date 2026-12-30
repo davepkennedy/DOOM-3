@@ -799,6 +799,8 @@ public:
 
 	// GUI drawing variables for surface creation
 	int						guiRecursionLevel;		// to prevent infinite overruns
+	bool					view43;					// see R_Set43View
+	float					textAnchor;				// see R_SetTextAnchor
 	class idGuiModel *		guiModel;
 	class idGuiModel *		demoGuiModel;
 

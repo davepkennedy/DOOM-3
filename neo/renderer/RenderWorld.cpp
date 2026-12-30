@@ -703,6 +703,11 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	viewDef_t		*parms = (viewDef_t *)R_ClearedFrameAlloc( sizeof( *parms ) );
 	parms->renderView = *renderView;
 
+	if ( tr.view43 && tr.guiRecursionLevel == 0 ) {
+		const float tanX = idMath::Tan( DEG2RAD( renderView->fov_y * 0.5f ) ) * 4.0f / 3.0f;
+		parms->renderView.fov_x = Min( renderView->fov_x, 2.0f * RAD2DEG( idMath::ATan( tanX ) ) );
+	}
+
 	if ( tr.takingScreenshot ) {
 		parms->renderView.forceUpdate = true;
 	}

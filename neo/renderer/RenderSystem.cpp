@@ -405,7 +405,8 @@ void idRenderSystemLocal::DrawSmallChar( int x, int y, int ch, const idMaterial 
 	fcol = col * 0.0625f;
 	size = 0.0625f;
 
-	DrawStretchPic( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT,
+	const float scale = R_GetGuiScale();
+	DrawStretchPic( x * scale + SCREEN_WIDTH * ( 1.0f - scale ) * textAnchor, y, SMALLCHAR_WIDTH * scale, SMALLCHAR_HEIGHT,
 					   fcol, frow, 
 					   fcol + size, frow + size, 
 					   material );
@@ -478,7 +479,8 @@ void idRenderSystemLocal::DrawBigChar( int x, int y, int ch, const idMaterial *m
 	fcol = col * 0.0625f;
 	size = 0.0625f;
 
-	DrawStretchPic( x, y, BIGCHAR_WIDTH, BIGCHAR_HEIGHT,
+	const float scale = R_GetGuiScale();
+	DrawStretchPic( x * scale + SCREEN_WIDTH * ( 1.0f - scale ) * textAnchor, y, BIGCHAR_WIDTH * scale, BIGCHAR_HEIGHT,
 					   fcol, frow, 
 					   fcol + size, frow + size, 
 					   material );
@@ -665,6 +667,8 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 	// just in case we did a common->Error while this
 	// was set
 	guiRecursionLevel = 0;
+	view43 = false;
+	textAnchor = 0.0f;
 
 	// the first rendering will be used for commands like
 	// screenshot, rather than a possible subsequent remote
@@ -966,7 +970,10 @@ void idRenderSystemLocal::CaptureRenderToFile( const char *fileName, bool fixAlp
 	int	c = ( rc->width + 3 ) * rc->height;
 	byte *data = (byte *)R_StaticAlloc( c * 3 );
 	
+	// the rows are read without padding below
+	qglPixelStorei( GL_PACK_ALIGNMENT, 1 );
 	qglReadPixels( rc->x, rc->y, rc->width, rc->height, GL_RGB, GL_UNSIGNED_BYTE, data ); 
+	qglPixelStorei( GL_PACK_ALIGNMENT, 4 );		// the default, R_ReadTiledPixels needs it
 
 	byte *data2 = (byte *)R_StaticAlloc( c * 4 );
 

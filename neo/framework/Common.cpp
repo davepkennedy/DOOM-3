@@ -2423,7 +2423,9 @@ void idCommonLocal::PrintLoadingMessage( const char *msg ) {
 	renderSystem->SetColor( colorWhite );
 	renderSystem->DrawStretchPic( ( SCREEN_WIDTH - width ) * 0.5f, 0, width, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "splashScreen" ) );
 	int len = strlen( msg );
+	R_SetTextAnchor( 0.5f );
 	renderSystem->DrawSmallStringExt( ( 640 - len * SMALLCHAR_WIDTH ) / 2, 410, msg, idVec4( 0.0f, 0.81f, 0.94f, 1.0f ), true, declManager->FindMaterial( "textures/bigchars" ) );
+	R_SetTextAnchor( 0.0f );
 	renderSystem->EndFrame( NULL, NULL );
 }
 
