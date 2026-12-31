@@ -37,6 +37,7 @@ static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 static idCVar r_smoothModels( "r_smoothModels", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "make characters and other animated models rounder, 0 = original triangles, 1 = 4 times as many, 2 = 16 times as many, used when a model is loaded", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
 static idCVar r_smoothModelsAngle( "r_smoothModelsAngle", "80", CVAR_RENDERER | CVAR_FLOAT, "r_smoothModels keeps edges with a larger angle than this sharp", 0, 180 );
 
+static const float SMOOTH_FLAT_ANGLE = 1.0f;		// triangles with a smaller angle between them are a flat panel
 static const int MAX_SMOOTH_TRIS = 16384;		// don't make meshes with more triangles than this
 
 
@@ -160,6 +161,8 @@ to the curve that fits the normals at both ends (a PN triangle edge). A new vert
 the average of the joint weights of the edge, so it follows all animations.
 
 The original vertexes don't move. Edges with a sharp angle and open edges stay straight.
+Flat panels, which are two or more triangles in the same plane, also stay flat. They are
+the sides of machines, and often have a gui surface or a decal right in front of them.
 A new vertex only depends on the edge, so the triangles at both sides always fit together,
 also where the texture coordinates are different.
 ====================
@@ -308,6 +311,21 @@ void idMD5Mesh::Smooth( idList<int> &tris, const idJointMat *joints ) {
 		normals[i].Normalize();
 	}
 
+	// find the flat panels
+	float flatDot = idMath::Cos( DEG2RAD( SMOOTH_FLAT_ANGLE ) );
+	idList<bool> flat;
+	flat.SetNum( numFaces );
+	for ( i = 0; i < numFaces; i++ ) {
+		flat[i] = false;
+	}
+	for ( i = 0; i < edges.Num(); i++ ) {
+		const smoothEdge_t &edge = edges[i];
+		if ( edge.smooth && faceNormals[edge.face[0]] * faceNormals[edge.face[1]] > flatDot ) {
+			flat[edge.face[0]] = true;
+			flat[edge.face[1]] = true;
+		}
+	}
+
 	// create the weights for the middle of each edge
 	idList<idVec4> newWeights;
 	idList<int> newJoints;
@@ -334,7 +352,7 @@ void idMD5Mesh::Smooth( idList<int> &tris, const idJointMat *joints ) {
 		}
 		edge.numWeights = newWeights.Num() - edge.firstWeight;
 
-		if ( edge.smooth ) {
+		if ( edge.smooth && !flat[edge.face[0]] && !flat[edge.face[1]] ) {
 			const idVec3 &normal0 = normals[R_SmoothFindRoot( parents, edge.corner[0] )];
 			const idVec3 &normal1 = normals[R_SmoothFindRoot( parents, edge.face[0]*3 + ( edge.corner[0] + 1 ) % 3 )];
 			idVec3 dir = verts[edge.v[1]].xyz - verts[edge.v[0]].xyz;
