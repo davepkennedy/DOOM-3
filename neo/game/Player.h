@@ -544,6 +544,9 @@ private:
 	bool					weaponEnabled;
 	bool					showWeaponViewModel;
 
+	renderLight_t			flashlight;			// light used together with a weapon, not saved
+	int						flashlightHandle;
+
 	const idDeclSkin *		skin;
 	const idDeclSkin *		powerUpSkin;
 	idStr					baseSkinName;
@@ -633,6 +636,9 @@ private:
 	void					Weapon_NPC( void );
 	void					Weapon_GUI( void );
 	void					UpdateWeapon( void );
+	bool					ToggleCarriedFlashlight( int slot );
+	void					UpdateCarriedFlashlight( void );
+	void					FreeCarriedFlashlight( void );
 	void					UpdateSpectating( void );
 	void					SpectateFreeFly( bool force );	// ignore the timeout to force when followed spec is no longer valid
 	void					SpectateCycle( void );

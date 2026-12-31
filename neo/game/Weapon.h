@@ -96,6 +96,7 @@ public:
 	void					PutAway( void );
 	void					Reload( void );
 	void					LowerWeapon( void );
+	void					AlertMonsters( const renderLight_t &light );	// light of a flashlight
 	void					RaiseWeapon( void );
 	void					HideWeapon( void );
 	void					ShowWeapon( void );
@@ -299,9 +300,6 @@ private:
 	float					weaponAngleOffsetMax;
 	float					weaponOffsetTime;
 	float					weaponOffsetScale;
-
-	// flashlight
-	void					AlertMonsters( void );
 
 	// Visual presentation
 	void					InitWorldModel( const idDeclEntityDef *def );

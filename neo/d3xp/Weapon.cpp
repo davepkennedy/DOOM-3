@@ -2101,15 +2101,15 @@ void idWeapon::UpdateScript( void ) {
 idWeapon::AlertMonsters
 ================
 */
-void idWeapon::AlertMonsters( void ) {
+void idWeapon::AlertMonsters( const renderLight_t &light ) {
 	trace_t	tr;
 	idEntity *ent;
-	idVec3 end = muzzleFlash.origin + muzzleFlash.axis * muzzleFlash.target;
+	idVec3 end = light.origin + light.axis * light.target;
 
-	gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
+	gameLocal.clip.TracePoint( tr, light.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
 	if ( g_debugWeapon.GetBool() ) {
-		gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
-		gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
+		gameRenderWorld->DebugLine( colorYellow, light.origin, end, 0 );
+		gameRenderWorld->DebugArrow( colorGreen, light.origin, tr.endpos, 2, 0 );
 	}
 
 	if ( tr.fraction < 1.0f ) {
@@ -2123,12 +2123,12 @@ void idWeapon::AlertMonsters( void ) {
 	}
 
 	// jitter the trace to try to catch cases where a trace down the center doesn't hit the monster
-	end += muzzleFlash.axis * muzzleFlash.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
-	end += muzzleFlash.axis * muzzleFlash.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
-	gameLocal.clip.TracePoint( tr, muzzleFlash.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
+	end += light.axis * light.right * idMath::Sin16( MS2SEC( gameLocal.time ) * 31.34f );
+	end += light.axis * light.up * idMath::Sin16( MS2SEC( gameLocal.time ) * 12.17f );
+	gameLocal.clip.TracePoint( tr, light.origin, end, CONTENTS_OPAQUE | MASK_SHOT_RENDERMODEL | CONTENTS_FLASHLIGHT_TRIGGER, owner );
 	if ( g_debugWeapon.GetBool() ) {
-		gameRenderWorld->DebugLine( colorYellow, muzzleFlash.origin, end, 0 );
-		gameRenderWorld->DebugArrow( colorGreen, muzzleFlash.origin, tr.endpos, 2, 0 );
+		gameRenderWorld->DebugLine( colorYellow, light.origin, end, 0 );
+		gameRenderWorld->DebugArrow( colorGreen, light.origin, tr.endpos, 2, 0 );
 	}
 
 	if ( tr.fraction < 1.0f ) {
@@ -2320,7 +2320,7 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 
 		// wake up monsters with the flashlight
 		if ( !gameLocal.isMultiplayer && lightOn && !owner->fl.notarget ) {
-			AlertMonsters();
+			AlertMonsters( muzzleFlash );
 		}
 	}
 

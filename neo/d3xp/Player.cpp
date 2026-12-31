@@ -1370,6 +1370,8 @@ idPlayer::idPlayer() {
 	latchedTeam				= -1;
 	doingDeathSkin			= false;
 	weaponGone				= false;
+	memset( &flashlight, 0, sizeof( flashlight ) );
+	flashlightHandle		= -1;
 	useInitialSpawns		= false;
 	tourneyRank				= 0;
 	lastSpectateTeleport	= 0;
@@ -1979,6 +1981,7 @@ Release any resources used by the player.
 ==============
 */
 idPlayer::~idPlayer() {
+	FreeCarriedFlashlight();
 	delete weapon.GetEntity();
 	weapon = NULL;
 #ifdef CTF
@@ -2777,6 +2780,7 @@ void idPlayer::SavePersistantInfo( void ) {
 	inventory.GetPersistantData( playerInfo );
 	playerInfo.SetInt( "health", health );
 	playerInfo.SetInt( "current_weapon", currentWeapon );
+	playerInfo.SetBool( "flashlight_on", spawnArgs.GetBool( "flashlight_on" ) );
 }
 
 /*
@@ -4552,6 +4556,10 @@ void idPlayer::SelectWeapon( int num, bool force ) {
 		return;
 	}
 
+	if ( !idStr::Icmp( weap, "weapon_flashlight" ) && ToggleCarriedFlashlight( num ) ) {
+		return;
+	}
+
 #ifdef _D3XP
 	//Is the weapon a toggle weapon
 	WeaponToggle_t* weaponToggle;
@@ -5030,6 +5038,131 @@ void idPlayer::UpdateWeapon( void ) {
 
 	// update weapon state, particles, dlights, etc
 	weapon.GetEntity()->PresentWeapon( showWeaponViewModel );
+}
+
+/*
+===============
+idPlayer::ToggleCarriedFlashlight
+
+With g_flashlightWithWeapon, the key of the flashlight switches a light that the player carries instead of taking the
+flashlight in the hand. Returns false if the flashlight should be selected as a weapon.
+
+The state is kept in the spawn args, so it is saved without changing the format of the savegames.
+===============
+*/
+bool idPlayer::ToggleCarriedFlashlight( int slot ) {
+	if ( !g_flashlightWithWeapon.GetBool() || gameLocal.isMultiplayer || !( inventory.weapons & ( 1 << slot ) ) ) {
+		return false;
+	}
+
+	// when it is already in the hand, the key puts it away
+	if ( idealWeapon == slot ) {
+		return false;
+	}
+
+	spawnArgs.SetBool( "flashlight_on", !spawnArgs.GetBool( "flashlight_on" ) );
+
+	const idSoundShader *sound = declManager->FindSound( "switch_02", false );
+	if ( sound ) {
+		StartSoundShader( sound, SND_CHANNEL_ANY, 0, false, NULL );
+	}
+	return true;
+}
+
+/*
+===============
+idPlayer::FreeCarriedFlashlight
+===============
+*/
+void idPlayer::FreeCarriedFlashlight( void ) {
+	if ( flashlightHandle != -1 ) {
+		gameRenderWorld->FreeLightDef( flashlightHandle );
+		flashlightHandle = -1;
+	}
+}
+
+/*
+===============
+idPlayer::UpdateCarriedFlashlight
+===============
+*/
+void idPlayer::UpdateCarriedFlashlight( void ) {
+	if ( !spawnArgs.GetBool( "flashlight_on" ) ) {
+		FreeCarriedFlashlight();
+		return;
+	}
+
+	int slot = SlotForWeapon( "weapon_flashlight" );
+	if ( !g_flashlightWithWeapon.GetBool() || gameLocal.isMultiplayer || slot < 0 || !( inventory.weapons & ( 1 << slot ) ) ) {
+		spawnArgs.SetBool( "flashlight_on", false );
+		FreeCarriedFlashlight();
+		return;
+	}
+
+	// off for as long as the flashlight in the hand would be off, or when that one is used
+	if ( health <= 0 || spectating || !weaponEnabled || hiddenWeapon || influenceActive || gameLocal.inCinematic
+			|| privateCameraView || currentWeapon == slot || !weapon.GetEntity() || !weapon.GetEntity()->IsLinked() ) {
+		FreeCarriedFlashlight();
+		return;
+	}
+
+	if ( flashlightHandle == -1 ) {
+		const idDict *dict = gameLocal.FindEntityDefDict( "weapon_flashlight", false );
+		if ( !dict ) {
+			return;
+		}
+
+		idVec3 color = dict->GetVector( "flashColor", "1 1 1" );
+		float radius = dict->GetFloat( "flashRadius" );
+
+		memset( &flashlight, 0, sizeof( flashlight ) );
+		// one light for all views, the body of the player casts no shadow from it
+		flashlight.lightId = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
+		flashlight.shader = declManager->FindMaterial( dict->GetString( "mtr_flashShader" ), false );
+		flashlight.pointLight = dict->GetBool( "flashPointLight" );
+		flashlight.lightRadius.Set( radius, radius, radius );
+		if ( !flashlight.pointLight ) {
+			flashlight.target = dict->GetVector( "flashTarget" );
+			flashlight.up = dict->GetVector( "flashUp" );
+			flashlight.right = dict->GetVector( "flashRight" );
+			flashlight.end = flashlight.target;
+		}
+		flashlight.shaderParms[ SHADERPARM_RED ] = color[0];
+		flashlight.shaderParms[ SHADERPARM_GREEN ] = color[1];
+		flashlight.shaderParms[ SHADERPARM_BLUE ] = color[2];
+		flashlight.shaderParms[ SHADERPARM_TIMESCALE ] = 1.0f;
+		flashlight.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( gameLocal.time );
+	}
+
+	// a level script dims the flashlight with this variable
+	const idVarDef *intensity = gameLocal.program.GetDef( &type_float, "global_flashlight_intensity", &def_namespace );
+	flashlight.shaderParms[ SHADERPARM_ALPHA ] = intensity ? *intensity->value.floatPtr : 1.0f;
+
+	// at the left shoulder, away from the weapon, and moving a little like the weapon does
+	idVec3	viewWeaponOrigin;
+	idMat3	viewWeaponAxis;
+	CalculateViewWeaponPos( viewWeaponOrigin, viewWeaponAxis );
+	// the light is defined for the joint of the hand model, which has z forward and y up
+	flashlight.axis = idMat3( viewWeaponAxis[1], viewWeaponAxis[2], viewWeaponAxis[0] );
+	idVec3	origin = firstPersonViewOrigin + idVec3( 0.0f, 7.0f, -5.0f ) * firstPersonViewAxis;
+
+	// keep it out of the walls
+	trace_t	tr;
+	gameLocal.clip.TracePoint( tr, firstPersonViewOrigin, origin, MASK_SHOT_RENDERMODEL, this );
+	origin = firstPersonViewOrigin + ( tr.endpos - firstPersonViewOrigin ) * ( tr.fraction < 1.0f ? 0.5f : 1.0f );
+	gameLocal.clip.TracePoint( tr, origin - firstPersonViewAxis[0] * 8.0f, origin + firstPersonViewAxis[0] * 16.0f, MASK_SHOT_RENDERMODEL, this );
+	flashlight.origin = tr.endpos - firstPersonViewAxis[0] * 8.0f;
+
+	if ( flashlightHandle == -1 ) {
+		flashlightHandle = gameRenderWorld->AddLightDef( &flashlight );
+	} else {
+		gameRenderWorld->UpdateLightDef( flashlightHandle, &flashlight );
+	}
+
+	// wake up monsters, like the flashlight in the hand
+	if ( !fl.notarget ) {
+		weapon.GetEntity()->AlertMonsters( flashlight );
+	}
 }
 
 /*
@@ -7445,6 +7578,7 @@ void idPlayer::Think( void ) {
 	} else if ( health > 0 ) {
 		UpdateWeapon();
 	}
+	UpdateCarriedFlashlight();
 
 	UpdateAir();
 
