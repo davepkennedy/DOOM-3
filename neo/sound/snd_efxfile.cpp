@@ -88,6 +88,27 @@ bool idEFXFile::ReadEffect( idLexer &src, idSoundEffect *effect ) {
 	if ( token == "reverb" ) {
 		EAXREVERBPROPERTIES *reverb = ( EAXREVERBPROPERTIES * )Mem_Alloc( sizeof( EAXREVERBPROPERTIES ) );
 		if ( reverb ) {
+			// the files of the expansion don't have the air absorption, and an effect with a
+			// random value there is refused
+			memset( reverb, 0, sizeof( EAXREVERBPROPERTIES ) );
+			reverb->flEnvironmentSize = 7.5f;
+			reverb->flEnvironmentDiffusion = 1.0f;
+			reverb->lRoom = -1000;
+			reverb->lRoomHF = -100;
+			reverb->flDecayTime = 1.49f;
+			reverb->flDecayHFRatio = 0.83f;
+			reverb->flDecayLFRatio = 1.0f;
+			reverb->lReflections = -2602;
+			reverb->flReflectionsDelay = 0.007f;
+			reverb->lReverb = 200;
+			reverb->flReverbDelay = 0.011f;
+			reverb->flEchoTime = 0.25f;
+			reverb->flModulationTime = 0.25f;
+			reverb->flAirAbsorptionHF = -5.0f;
+			reverb->flHFReference = 5000.0f;
+			reverb->flLFReference = 250.0f;
+			reverb->ulFlags = 0x3f;
+
 			src.ReadTokenOnLine( &token );
 			name = token;
 				

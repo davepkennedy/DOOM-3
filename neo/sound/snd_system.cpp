@@ -75,12 +75,16 @@ idCVar idSoundSystemLocal::s_libOpenAL( "s_libOpenAL", "openal32.dll", CVAR_SOUN
 idCVar idSoundSystemLocal::s_useOpenAL( "s_useOpenAL", "0", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE, "use OpenAL" );
 idCVar idSoundSystemLocal::s_useEAXReverb( "s_useEAXReverb", "0", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE, "use EAX reverb" );
 idCVar idSoundSystemLocal::s_muteEAXReverb( "s_muteEAXReverb", "0", CVAR_SOUND | CVAR_BOOL, "mute eax reverb" );
+idCVar idSoundSystemLocal::s_reverbVolume( "s_reverbVolume", "-6", CVAR_SOUND | CVAR_FLOAT | CVAR_ARCHIVE, "volume of the EAX reverb in dB, 0 = as made for the level", -60, 0 );
+idCVar idSoundSystemLocal::s_headphones( "s_headphones", "0", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE, "3D sound for headphones with OpenAL, 0 = automatic, 1 = on, 2 = off, needs s_restart", 0, 2 );
 idCVar idSoundSystemLocal::s_decompressionLimit( "s_decompressionLimit", "6", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE, "specifies maximum uncompressed sample length in seconds" );
 #else
 idCVar idSoundSystemLocal::s_libOpenAL( "s_libOpenAL", "openal32.dll", CVAR_SOUND | CVAR_ARCHIVE, "OpenAL is not supported in this build" );
 idCVar idSoundSystemLocal::s_useOpenAL( "s_useOpenAL", "0", CVAR_SOUND | CVAR_BOOL | CVAR_ROM, "OpenAL is not supported in this build" );
 idCVar idSoundSystemLocal::s_useEAXReverb( "s_useEAXReverb", "0", CVAR_SOUND | CVAR_BOOL | CVAR_ROM, "EAX not available in this build" );
 idCVar idSoundSystemLocal::s_muteEAXReverb( "s_muteEAXReverb", "0", CVAR_SOUND | CVAR_BOOL | CVAR_ROM, "mute eax reverb" );
+idCVar idSoundSystemLocal::s_reverbVolume( "s_reverbVolume", "0", CVAR_SOUND | CVAR_FLOAT | CVAR_ROM, "EAX not available in this build" );
+idCVar idSoundSystemLocal::s_headphones( "s_headphones", "0", CVAR_SOUND | CVAR_INTEGER | CVAR_ROM, "OpenAL is not supported in this build" );
 idCVar idSoundSystemLocal::s_decompressionLimit( "s_decompressionLimit", "6", CVAR_SOUND | CVAR_INTEGER | CVAR_ROM, "specifies maximum uncompressed sample length in seconds" );
 #endif
 
@@ -285,7 +289,208 @@ void SoundSystemRestart_f( const idCmdArgs &args ) {
 	soundSystem->SetMute( true );
 	soundSystemLocal.ShutdownHW();
 	soundSystemLocal.InitHW();
+	soundSystemLocal.ReopenOpenALDevice();
 	soundSystem->SetMute( false );
+}
+
+#if ID_OPENAL
+
+/*
+===============================================================================
+
+OpenAL Soft extensions, everything still works without them
+
+===============================================================================
+*/
+
+#define AL_STOP_SOURCES_ON_DISCONNECT_SOFT			0x19AB
+#define ALC_HRTF_SOFT								0x1992
+#define ALC_OUTPUT_LIMITER_SOFT						0x199A
+#define ALC_PLAYBACK_DEVICE_SOFT					0x19D4
+#define ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT	0x19D6
+
+typedef void		( ALAPIENTRY *alSourceState_t )( ALuint source );
+typedef void		( ALAPIENTRY *alDisable_t )( ALenum capability );
+typedef void		( ALAPIENTRY *alcGetIntegerv_t )( ALCdevice *device, ALCenum param, ALCsizei size, ALCint *values );
+typedef ALCboolean	( ALAPIENTRY *alcReopenDevice_t )( ALCdevice *device, const char *name, const ALCint *attribs );
+typedef void		( ALAPIENTRY *alcEventProc_t )( ALCenum eventType, ALCenum deviceType, ALCdevice *device, ALCsizei length, const char *message, void *user );
+typedef ALCboolean	( ALAPIENTRY *alcEventControl_t )( ALCsizei count, const ALCenum *events, ALCboolean enable );
+typedef void		( ALAPIENTRY *alcEventCallback_t )( alcEventProc_t callback, void *user );
+
+static alSourceState_t		alSourcePauseProc;
+static alcReopenDevice_t	alcReopenDeviceProc;
+static alcEventCallback_t	alcEventCallbackProc;
+static volatile bool		openalDeviceChanged;
+
+/*
+===============
+OpenALEvent
+
+  this is called from a thread of the OpenAL library
+===============
+*/
+static void ALAPIENTRY OpenALEvent( ALCenum eventType, ALCenum deviceType, ALCdevice *device, ALCsizei length, const char *message, void *user ) {
+	if ( eventType == ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT && deviceType == ALC_PLAYBACK_DEVICE_SOFT ) {
+		openalDeviceChanged = true;
+	}
+}
+
+/*
+===============
+OpenALAttributes
+===============
+*/
+static ALCint *OpenALAttributes( void ) {
+	static ALCint attribs[5];
+	int headphones = idSoundSystemLocal::s_headphones.GetInteger();
+
+	// without the headphones attribute the library decides from the type of the device
+	// the limiter prevents clipping, the sum of many sounds and the reverb can get too loud
+	attribs[0] = ALC_OUTPUT_LIMITER_SOFT;
+	attribs[1] = 1;
+	attribs[2] = headphones ? ALC_HRTF_SOFT : 0;
+	attribs[3] = ( headphones == 1 ) ? 1 : 0;
+	attribs[4] = 0;
+	return attribs;
+}
+
+/*
+===============
+idSoundSystemLocal::InitOpenALExtensions
+===============
+*/
+void idSoundSystemLocal::InitOpenALExtensions( void ) {
+	alSourcePauseProc = (alSourceState_t)alGetProcAddress( ID_ALCHAR "alSourcePause" );
+	alcReopenDeviceProc = (alcReopenDevice_t)alGetProcAddress( ID_ALCHAR "alcReopenDeviceSOFT" );
+	alcEventCallbackProc = (alcEventCallback_t)alGetProcAddress( ID_ALCHAR "alcEventCallbackSOFT" );
+	alcEventControl_t alcEventControlProc = (alcEventControl_t)alGetProcAddress( ID_ALCHAR "alcEventControlSOFT" );
+	alcGetIntegerv_t alcGetIntegervProc = (alcGetIntegerv_t)alGetProcAddress( ID_ALCHAR "alcGetIntegerv" );
+	alDisable_t alDisableProc = (alDisable_t)alGetProcAddress( ID_ALCHAR "alDisable" );
+
+	openalDeviceChanged = false;
+	if ( alcReopenDeviceProc && alcEventCallbackProc && alcEventControlProc ) {
+		// follow the default device of Windows, for example when headphones are plugged in
+		ALCenum event = ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT;
+		alcEventCallbackProc( OpenALEvent, NULL );
+		alcEventControlProc( 1, &event, 1 );
+
+		// keep the sounds going when their device is unplugged
+		if ( alDisableProc && alIsExtensionPresent( ID_ALCHAR "AL_SOFT_hold_on_disconnect" ) ) {
+			alDisableProc( AL_STOP_SOURCES_ON_DISCONNECT_SOFT );
+		}
+		common->Printf( "OpenAL: following the default device\n" );
+	}
+	if ( alcGetIntegervProc ) {
+		ALCint hrtf = 0;
+		alcGetIntegervProc( openalDevice, ALC_HRTF_SOFT, 1, &hrtf );
+		common->Printf( "OpenAL: 3D sound for headphones is %s\n", hrtf ? "on" : "off" );
+	}
+	alGetError();
+}
+
+/*
+===============
+idSoundSystemLocal::UpdateOpenALWorld
+
+The library keeps playing all sources, so pause those of the game when the menu
+is opened, and continue them afterwards.
+===============
+*/
+void idSoundSystemLocal::UpdateOpenALWorld( void ) {
+	const idSoundWorld *world = NULL;
+
+	if ( !muted && currentSoundWorld && !currentSoundWorld->fpa[0] ) {
+		world = currentSoundWorld;
+	}
+	if ( world == openalWorld || !alSourcePauseProc ) {
+		return;
+	}
+	openalWorld = world;
+
+	for ( int i = 0; i < openalSourceCount; i++ ) {
+		openalSource_t *source = &openalSources[i];
+
+		if ( !source->inUse ) {
+			continue;
+		}
+		if ( source->world != world ) {
+			ALint state = 0;
+			alGetSourcei( source->handle, AL_SOURCE_STATE, &state );
+			if ( state == AL_PLAYING ) {
+				alSourcePauseProc( source->handle );
+				source->paused = true;
+			}
+		} else if ( source->paused ) {
+			alSourcePlay( source->handle );
+			source->paused = false;
+		}
+	}
+}
+
+/*
+===============
+idSoundSystemLocal::UpdateReverb
+
+Sets the reverb of the area with the listener.
+===============
+*/
+void idSoundSystemLocal::UpdateReverb( const idSoundWorldLocal *world ) {
+	EAXREVERBPROPERTIES parms;
+	idSoundEffect *effect = NULL;
+	int environmentID = -1;
+
+	if ( !s_useEAXReverb.GetBool() || !alEAXSet ) {
+		return;
+	}
+
+	// no reverb in the menu, its sound world has no place in the level
+	if ( efxloaded && world == session->sw && !s_muteEAXReverb.GetBool() ) {
+		idStr name( world->listenerArea );
+		EFXDatabase.FindEffect( name, &effect, &environmentID );
+		if ( !effect ) {
+			name = world->listenerAreaName;
+			EFXDatabase.FindEffect( name, &effect, &environmentID );
+		}
+		if ( !effect ) {
+			name = "default";
+			EFXDatabase.FindEffect( name, &effect, &environmentID );
+		}
+	}
+
+	float volume = s_reverbVolume.GetFloat();
+	if ( environmentID == reverbEnvironmentID && volume == reverbVolume ) {
+		return;
+	}
+	reverbEnvironmentID = environmentID;
+	reverbVolume = volume;
+
+	if ( effect && effect->data ) {
+		memcpy( &parms, effect->data, sizeof( parms ) );
+		// hundredths of dB
+		parms.lRoom = idMath::ClampInt( -10000, 0, parms.lRoom + idMath::Ftoi( volume * 100.0f ) );
+		alEAXSet( &EAXPROPERTYID_EAX_FXSlot0, EAXREVERB_ALLPARAMETERS, 0, &parms, sizeof( parms ) );
+	} else {
+		long room = -10000;
+		alEAXSet( &EAXPROPERTYID_EAX_FXSlot0, EAXREVERB_ROOM, 0, &room, sizeof( room ) );
+	}
+}
+
+#endif
+
+/*
+===============
+idSoundSystemLocal::ReopenOpenALDevice
+
+Continues on the current default device with the current settings.
+===============
+*/
+void idSoundSystemLocal::ReopenOpenALDevice( void ) {
+#if ID_OPENAL
+	openalDeviceChanged = false;
+	if ( useOpenAL && alcReopenDeviceProc ) {
+		alcReopenDeviceProc( openalDevice, NULL, OpenALAttributes() );
+	}
+#endif
 }
 
 /*
@@ -305,6 +510,10 @@ void idSoundSystemLocal::Init() {
 
 	currentSoundWorld = NULL;
 	soundCache = NULL;
+
+	openalWorld = NULL;
+	reverbEnvironmentID = -2;
+	reverbVolume = 0.0f;
 
 	olddwCurrentWritePos = 0;
 	buffers = 0;
@@ -340,7 +549,7 @@ void idSoundSystemLocal::Init() {
 		} else {
 			common->Printf( "Setup OpenAL device and context... " );
 			openalDevice = alcOpenDevice( NULL );
-			openalContext = alcCreateContext( openalDevice, NULL );
+			openalContext = alcCreateContext( openalDevice, OpenALAttributes() );
 			alcMakeContextCurrent( openalContext );
 			common->Printf( "Done.\n" );
 
@@ -395,6 +604,9 @@ void idSoundSystemLocal::Init() {
 						openalSources[openalSourceCount].chan = NULL;
 						openalSources[openalSourceCount].inUse = false;
 						openalSources[openalSourceCount].looping = false;
+						openalSources[openalSourceCount].stereo = false;
+						openalSources[openalSourceCount].world = NULL;
+						openalSources[openalSourceCount].paused = false;
 
 						// initialise sources
 						alSourcef( handle, AL_ROLLOFF_FACTOR, 0.0f );
@@ -406,6 +618,8 @@ void idSoundSystemLocal::Init() {
 
 				common->Printf( "OpenAL: found %s\n", alcGetString( openalDevice, ALC_DEVICE_SPECIFIER ) );
 				common->Printf( "OpenAL: found %d hardware voices\n", openalSourceCount );
+
+				InitOpenALExtensions();
 
 				// adjust source count to allow for at least eight stereo sounds to play
 				openalSourceCount -= 8;
@@ -438,6 +652,7 @@ void idSoundSystemLocal::Shutdown() {
 
 	// EAX or not, the list needs to be cleared
 	EFXDatabase.Clear();
+	efxloaded = false;
 
 	// destroy openal sources
 	if ( useOpenAL ) {
@@ -471,6 +686,11 @@ void idSoundSystemLocal::Shutdown() {
 
 	// destroy openal device and context
 	if ( useOpenAL ) {
+#if ID_OPENAL
+		if ( alcEventCallbackProc ) {
+			alcEventCallbackProc( NULL, NULL );
+		}
+#endif
 		alcMakeContextCurrent( NULL );
 		
 		alcDestroyContext( openalContext );
@@ -665,6 +885,12 @@ int idSoundSystemLocal::AsyncUpdate( int inTime ) {
 		}
 	}
 
+#if ID_OPENAL
+	if ( openalDeviceChanged ) {
+		ReopenOpenALDevice();
+	}
+#endif
+
 	int j;
 	soundStats.runs++;
 	soundStats.activeSounds = 0;
@@ -701,6 +927,9 @@ int idSoundSystemLocal::AsyncUpdate( int inTime ) {
 	if ( useOpenAL ) {
 		// enable audio hardware caching
 		alcSuspendContext( openalContext );
+#if ID_OPENAL
+		UpdateOpenALWorld();
+#endif
 	} else {
 		// clear the buffer for all the mixing output
 		SIMDProcessor->Memset( finalMixBuffer, 0, MIXBUFFER_SAMPLES * sizeof(float) * numSpeakers );
@@ -775,6 +1004,9 @@ int idSoundSystemLocal::AsyncUpdateWrite( int inTime ) {
 	if ( useOpenAL ) {
 		// enable audio hardware caching
 		alcSuspendContext( openalContext );
+#if ID_OPENAL
+		UpdateOpenALWorld();
+#endif
 	} else {
 		// clear the buffer for all the mixing output
 		SIMDProcessor->Memset( finalMixBuffer, 0, MIXBUFFER_SAMPLES * sizeof(float) * numSpeakers );
@@ -1120,6 +1352,8 @@ void idSoundSystemLocal::BeginLevelLoad() {
 		EFXDatabase.UnloadFile();
 		efxloaded = false;
 	}
+	// the same number is another effect in the next level
+	reverbEnvironmentID = -2;
 }
 
 /*
@@ -1154,7 +1388,7 @@ void idSoundSystemLocal::EndLevelLoad( const char *mapstring ) {
 idSoundSystemLocal::AllocOpenALSource
 ===================
 */
-ALuint idSoundSystemLocal::AllocOpenALSource( idSoundChannel *chan, bool looping, bool stereo ) {
+ALuint idSoundSystemLocal::AllocOpenALSource( idSoundChannel *chan, bool looping, bool stereo, const idSoundWorld *world ) {
 	int timeOldestZeroVolSingleShot = Sys_Milliseconds();
 	int timeOldestZeroVolLooping = Sys_Milliseconds();
 	int timeOldestSingle = Sys_Milliseconds();
@@ -1225,6 +1459,16 @@ ALuint idSoundSystemLocal::AllocOpenALSource( idSoundChannel *chan, bool looping
 		openalSources[index].inUse = true;
 		openalSources[index].looping = looping;
 		openalSources[index].stereo = stereo;
+		openalSources[index].world = world;
+		openalSources[index].paused = false;
+
+#if ID_OPENAL
+		// stereo sounds are music and ambience, which don't come from a place in the room
+		if ( stereo && alEAXSet ) {
+			long Room = -10000;
+			alEAXSet( &EAXPROPERTYID_EAX_Source, EAXSOURCE_ROOM, openalSources[index].handle, &Room, sizeof(Room) );
+		}
+#endif
 
 		return openalSources[index].handle;
 	} else {
@@ -1257,6 +1501,8 @@ void idSoundSystemLocal::FreeOpenALSource( ALuint handle ) {
 			openalSources[i].inUse = false;
 			openalSources[i].looping = false;
 			openalSources[i].stereo = false;
+			openalSources[i].world = NULL;
+			openalSources[i].paused = false;
 		}
 	}
 }

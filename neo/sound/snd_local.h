@@ -633,7 +633,6 @@ public:
 	idVec3					listenerQU;			// position in "quake units"
 	int						listenerArea;
 	idStr					listenerAreaName;
-	int						listenerEnvironmentID;
 
 	int						gameMsec;
 	int						game44kHz;
@@ -671,6 +670,8 @@ typedef struct {
 	bool			inUse;
 	bool			looping;
 	bool			stereo;
+	const idSoundWorld *world;		// paused when another world is played
+	bool			paused;
 } openalSource_t;
 
 class idSoundSystemLocal : public idSoundSystem {
@@ -729,8 +730,12 @@ public:
 
 	void					DoEnviroSuit( float* samples, int numSamples, int numSpeakers );
 
-	ALuint					AllocOpenALSource( idSoundChannel *chan, bool looping, bool stereo );
+	ALuint					AllocOpenALSource( idSoundChannel *chan, bool looping, bool stereo, const idSoundWorld *world );
 	void					FreeOpenALSource( ALuint handle );
+	void					InitOpenALExtensions( void );
+	void					ReopenOpenALDevice( void );
+	void					UpdateOpenALWorld( void );
+	void					UpdateReverb( const idSoundWorldLocal *world );
 
 	idAudioHardware *		snd_audio_hw;
 	idSoundCache *			soundCache;
@@ -769,6 +774,9 @@ public:
 	EAXGet					alEAXGet;
 	EAXSetBufferMode		alEAXSetBufferMode;
 	EAXGetBufferMode		alEAXGetBufferMode;
+	const idSoundWorld *	openalWorld;			// the one that was mixed last
+	int						reverbEnvironmentID;	// index of the effect that is set, there is one for all worlds
+	float					reverbVolume;
 	idEFXFile				EFXDatabase;
 	bool					efxloaded;
 							// latches
@@ -807,6 +815,8 @@ public:
 	static idCVar			s_useOpenAL;
 	static idCVar			s_useEAXReverb;
 	static idCVar			s_muteEAXReverb;
+	static idCVar			s_reverbVolume;
+	static idCVar			s_headphones;
 	static idCVar			s_decompressionLimit;
 
 	static idCVar			s_slowAttenuate;
