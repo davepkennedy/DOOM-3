@@ -1332,9 +1332,21 @@ DRAW_SOFTSHADOW
 ============================================================
 */
 
-void	R_InitSoftShadows( void );
+void	R_InitSoftShadows( bool glslAvailable );
 bool	R_UseSoftShadows( void );
 bool	RB_SoftShadow_DrawLight( void );
+
+/*
+============================================================
+
+DRAW_GLOW
+
+============================================================
+*/
+
+void	R_InitGlow( bool glslAvailable );
+void	RB_Glow_BeginEmissive( void );
+void	RB_Glow_EndEmissive( void );
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

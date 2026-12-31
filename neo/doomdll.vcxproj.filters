@@ -279,6 +279,9 @@
     <ClInclude Include="renderer\simplex.h">
       <Filter>Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="renderer\draw_glsl.h">
+      <Filter>Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="renderer\tr_local.h">
       <Filter>Renderer</Filter>
     </ClInclude>
@@ -741,6 +744,12 @@
       <Filter>Renderer</Filter>
     </ClCompile>
     <ClCompile Include="renderer\draw_softshadow.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer\draw_glsl.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer\draw_glow.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>
     <ClCompile Include="renderer\draw_arb2.cpp">

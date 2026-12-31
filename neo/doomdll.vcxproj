@@ -350,6 +350,7 @@
     <ClInclude Include="renderer\RenderWorld.h" />
     <ClInclude Include="renderer\RenderWorld_local.h" />
     <ClInclude Include="renderer\simplex.h" />
+    <ClInclude Include="renderer\draw_glsl.h" />
     <ClInclude Include="renderer\tr_local.h" />
     <ClInclude Include="renderer\VertexCache.h" />
     <ClInclude Include="renderer\wglext.h" />
@@ -1343,6 +1344,8 @@
     <ClCompile Include="renderer\draw_arb.cpp" />
     <ClCompile Include="renderer\draw_arb2.cpp" />
     <ClCompile Include="renderer\draw_softshadow.cpp" />
+    <ClCompile Include="renderer\draw_glsl.cpp" />
+    <ClCompile Include="renderer\draw_glow.cpp" />
     <ClCompile Include="renderer\draw_common.cpp" />
     <ClCompile Include="renderer\draw_nv10.cpp" />
     <ClCompile Include="renderer\draw_nv20.cpp" />

@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #pragma hdrstop
 
 #include "tr_local.h"
+#include "draw_glsl.h"
 
 #include "cg_explicit.h"
 
@@ -707,6 +708,8 @@ void R_ARB2_Init( void ) {
 
 	glConfig.allowARB2Path = true;
 
-	R_InitSoftShadows();
+	bool glslAvailable = R_InitGLSL();
+	R_InitSoftShadows( glslAvailable );
+	R_InitGlow( glslAvailable );
 }
 

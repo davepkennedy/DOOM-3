@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #pragma hdrstop
 
 #include "tr_local.h"
+#include "draw_glsl.h"
 
 /*
 
@@ -51,74 +52,6 @@ static idCVar r_softShadows( "r_softShadows", "2", CVAR_RENDERER | CVAR_ARCHIVE 
 static idCVar r_softShadowsLightSize( "r_softShadowsLightSize", "5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "radius of the light sources for r_softShadows, larger values make softer shadows", 0, 32 );
 static idCVar r_softShadowsMapSize( "r_softShadowsMapSize", "1024", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "largest size of the shadow maps for r_softShadows", 256, 2048 );
 static idCVar r_softShadowsBias( "r_softShadowsBias", "0.5", CVAR_RENDERER | CVAR_FLOAT, "distance between a surface and its shadow for r_softShadows" );
-
-// glext.h is older than all of this
-#define GL_DEPTH_COMPONENT24_			0x81A6
-#define GL_TEXTURE_COMPARE_MODE_		0x884C
-#define GL_TEXTURE_COMPARE_FUNC_		0x884D
-#define GL_COMPARE_REF_TO_TEXTURE_		0x884E
-#define GL_FRAMEBUFFER_					0x8D40
-#define GL_FRAMEBUFFER_COMPLETE_		0x8CD5
-#define GL_DEPTH_ATTACHMENT_			0x8D00
-#define GL_FRAGMENT_SHADER_				0x8B30
-#define GL_VERTEX_SHADER_				0x8B31
-#define GL_COMPILE_STATUS_				0x8B81
-#define GL_LINK_STATUS_					0x8B82
-#define GL_TEXTURE_CUBE_MAP_			0x8513
-#define GL_TEXTURE_CUBE_MAP_POSITIVE_X_	0x8515
-#define GL_CLAMP_TO_EDGE_				0x812F
-#define GL_TEXTURE_WRAP_R_				0x8072
-
-static GLuint	(APIENTRY *ssCreateShader)( GLenum type );
-static void		(APIENTRY *ssShaderSource)( GLuint shader, GLsizei count, const char **string, const GLint *length );
-static void		(APIENTRY *ssCompileShader)( GLuint shader );
-static void		(APIENTRY *ssGetShaderiv)( GLuint shader, GLenum pname, GLint *params );
-static void		(APIENTRY *ssGetShaderInfoLog)( GLuint shader, GLsizei size, GLsizei *length, char *log );
-static GLuint	(APIENTRY *ssCreateProgram)( void );
-static void		(APIENTRY *ssAttachShader)( GLuint program, GLuint shader );
-static void		(APIENTRY *ssBindAttribLocation)( GLuint program, GLuint index, const char *name );
-static void		(APIENTRY *ssLinkProgram)( GLuint program );
-static void		(APIENTRY *ssGetProgramiv)( GLuint program, GLenum pname, GLint *params );
-static void		(APIENTRY *ssGetProgramInfoLog)( GLuint program, GLsizei size, GLsizei *length, char *log );
-static void		(APIENTRY *ssUseProgram)( GLuint program );
-static GLint	(APIENTRY *ssGetUniformLocation)( GLuint program, const char *name );
-static void		(APIENTRY *ssUniform1i)( GLint location, GLint v );
-static void		(APIENTRY *ssUniform4fv)( GLint location, GLsizei count, const GLfloat *v );
-static void		(APIENTRY *ssGenFramebuffers)( GLsizei n, GLuint *ids );
-static void		(APIENTRY *ssBindFramebuffer)( GLenum target, GLuint framebuffer );
-static void		(APIENTRY *ssFramebufferTexture2D)( GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level );
-static GLenum	(APIENTRY *ssCheckFramebufferStatus)( GLenum target );
-static void		(APIENTRY *ssGenSamplers)( GLsizei n, GLuint *samplers );
-static void		(APIENTRY *ssBindSampler)( GLuint unit, GLuint sampler );
-static void		(APIENTRY *ssSamplerParameteri)( GLuint sampler, GLenum pname, GLint param );
-
-static const struct {
-	void **			pointer;
-	const char *	name;
-} softShadowFunctions[] = {
-	{ (void **)&ssCreateShader, "glCreateShader" },
-	{ (void **)&ssShaderSource, "glShaderSource" },
-	{ (void **)&ssCompileShader, "glCompileShader" },
-	{ (void **)&ssGetShaderiv, "glGetShaderiv" },
-	{ (void **)&ssGetShaderInfoLog, "glGetShaderInfoLog" },
-	{ (void **)&ssCreateProgram, "glCreateProgram" },
-	{ (void **)&ssAttachShader, "glAttachShader" },
-	{ (void **)&ssBindAttribLocation, "glBindAttribLocation" },
-	{ (void **)&ssLinkProgram, "glLinkProgram" },
-	{ (void **)&ssGetProgramiv, "glGetProgramiv" },
-	{ (void **)&ssGetProgramInfoLog, "glGetProgramInfoLog" },
-	{ (void **)&ssUseProgram, "glUseProgram" },
-	{ (void **)&ssGetUniformLocation, "glGetUniformLocation" },
-	{ (void **)&ssUniform1i, "glUniform1i" },
-	{ (void **)&ssUniform4fv, "glUniform4fv" },
-	{ (void **)&ssGenFramebuffers, "glGenFramebuffers" },
-	{ (void **)&ssBindFramebuffer, "glBindFramebuffer" },
-	{ (void **)&ssFramebufferTexture2D, "glFramebufferTexture2D" },
-	{ (void **)&ssCheckFramebufferStatus, "glCheckFramebufferStatus" },
-	{ (void **)&ssGenSamplers, "glGenSamplers" },
-	{ (void **)&ssBindSampler, "glBindSampler" },
-	{ (void **)&ssSamplerParameteri, "glSamplerParameteri" }
-};
 
 static const int	NUM_SOFT_SHADOW_QUALITIES = 3;
 static const int	SHADOW_MAP_UNIT = 8;			// after the images of the interaction
@@ -324,56 +257,25 @@ static bool R_CompileSoftShadowProgram( softShadowProgram_t &prog, int quality, 
 	static const int blockerSamples[NUM_SOFT_SHADOW_QUALITIES] = { 6, 10, 16 };
 	static const int filterSamples[NUM_SOFT_SHADOW_QUALITIES] = { 10, 20, 32 };
 	static const char *images[] = { "bumpImage", "falloffImage", "projectionImage", "diffuseImage", "specularImage" };
-	const char	*source[3];
-	char		log[2048];
-	GLint		ok;
 
 	idStr defines = va( "#define BLOCKER_SAMPLES %i\n#define FILTER_SAMPLES %i\n%s", blockerSamples[quality],
 						filterSamples[quality], cube ? "#define CUBE\n" : "" );
-	source[0] = "#version 130\n";
-	source[1] = defines.c_str();
-
-	prog.program = ssCreateProgram();
-	for ( int i = 0 ; i < 2 ; i++ ) {
-		GLuint shader = ssCreateShader( i ? GL_FRAGMENT_SHADER_ : GL_VERTEX_SHADER_ );
-		source[2] = i ? softShadowFragmentShader : softShadowVertexShader;
-		ssShaderSource( shader, 3, source, NULL );
-		ssCompileShader( shader );
-		ssGetShaderiv( shader, GL_COMPILE_STATUS_, &ok );
-		if ( !ok ) {
-			log[0] = '\0';
-			ssGetShaderInfoLog( shader, sizeof( log ), NULL, log );
-			common->Printf( "soft shadow shader: %s\n", log );
-			return false;
-		}
-		ssAttachShader( prog.program, shader );
-	}
-
-	// same numbers as for the ARB programs
-	ssBindAttribLocation( prog.program, 8, "attrTexCoord" );
-	ssBindAttribLocation( prog.program, 9, "attrTangent" );
-	ssBindAttribLocation( prog.program, 10, "attrBitangent" );
-	ssBindAttribLocation( prog.program, 11, "attrNormal" );
-	ssLinkProgram( prog.program );
-	ssGetProgramiv( prog.program, GL_LINK_STATUS_, &ok );
-	if ( !ok ) {
-		log[0] = '\0';
-		ssGetProgramInfoLog( prog.program, sizeof( log ), NULL, log );
-		common->Printf( "soft shadow program: %s\n", log );
+	prog.program = R_CreateGLSLProgram( "soft shadow", defines.c_str(), softShadowVertexShader, softShadowFragmentShader );
+	if ( !prog.program ) {
 		return false;
 	}
 
-	prog.vertexParms = ssGetUniformLocation( prog.program, "vertexParms" );
-	prog.fragmentParms = ssGetUniformLocation( prog.program, "fragmentParms" );
-	prog.shadowParms = ssGetUniformLocation( prog.program, "shadowParms" );
+	prog.vertexParms = qglGetUniformLocation( prog.program, "vertexParms" );
+	prog.fragmentParms = qglGetUniformLocation( prog.program, "fragmentParms" );
+	prog.shadowParms = qglGetUniformLocation( prog.program, "shadowParms" );
 
-	ssUseProgram( prog.program );
+	qglUseProgram( prog.program );
 	for ( int i = 0 ; i < 5 ; i++ ) {
-		ssUniform1i( ssGetUniformLocation( prog.program, images[i] ), i + 1 );
+		qglUniform1i( qglGetUniformLocation( prog.program, images[i] ), i + 1 );
 	}
-	ssUniform1i( ssGetUniformLocation( prog.program, "shadowDepthImage" ), SHADOW_MAP_UNIT );
-	ssUniform1i( ssGetUniformLocation( prog.program, "shadowImage" ), SHADOW_MAP_UNIT + 1 );
-	ssUseProgram( 0 );
+	qglUniform1i( qglGetUniformLocation( prog.program, "shadowDepthImage" ), SHADOW_MAP_UNIT );
+	qglUniform1i( qglGetUniformLocation( prog.program, "shadowImage" ), SHADOW_MAP_UNIT + 1 );
+	qglUseProgram( 0 );
 	return true;
 }
 
@@ -384,39 +286,32 @@ R_InitSoftShadows
 Called for each new OpenGL context
 ==================
 */
-void R_InitSoftShadows( void ) {
+void R_InitSoftShadows( bool glslAvailable ) {
 	GLint	units = 0;
 
 	softShadowsAvailable = false;
 	memset( shadowMaps, 0, sizeof( shadowMaps ) );
 	memset( softShadowPrograms, 0, sizeof( softShadowPrograms ) );
 
-	if ( !glConfig.allowARB2Path || atof( glConfig.version_string ) < 3.3 ) {
+	if ( !glslAvailable ) {
 		common->Printf( "soft shadows need OpenGL 3.3\n" );
 		return;
-	}
-	for ( int i = 0 ; i < sizeof( softShadowFunctions ) / sizeof( softShadowFunctions[0] ) ; i++ ) {
-		*softShadowFunctions[i].pointer = (void *)GLimp_ExtensionPointer( softShadowFunctions[i].name );
-		if ( !*softShadowFunctions[i].pointer ) {
-			common->Printf( "soft shadows not available, %s is missing\n", softShadowFunctions[i].name );
-			return;
-		}
 	}
 	qglGetIntegerv( GL_MAX_TEXTURE_IMAGE_UNITS_ARB, &units );
 	if ( units < SHADOW_MAP_UNIT + 2 ) {
 		return;
 	}
 
-	ssGenSamplers( 2, shadowSamplers );
+	qglGenSamplers( 2, shadowSamplers );
 	for ( int i = 0 ; i < 2 ; i++ ) {
-		ssSamplerParameteri( shadowSamplers[i], GL_TEXTURE_MIN_FILTER, i ? GL_LINEAR : GL_NEAREST );
-		ssSamplerParameteri( shadowSamplers[i], GL_TEXTURE_MAG_FILTER, i ? GL_LINEAR : GL_NEAREST );
-		ssSamplerParameteri( shadowSamplers[i], GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE_ );
-		ssSamplerParameteri( shadowSamplers[i], GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_ );
-		ssSamplerParameteri( shadowSamplers[i], GL_TEXTURE_WRAP_R_, GL_CLAMP_TO_EDGE_ );
+		qglSamplerParameteri( shadowSamplers[i], GL_TEXTURE_MIN_FILTER, i ? GL_LINEAR : GL_NEAREST );
+		qglSamplerParameteri( shadowSamplers[i], GL_TEXTURE_MAG_FILTER, i ? GL_LINEAR : GL_NEAREST );
+		qglSamplerParameteri( shadowSamplers[i], GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE_ );
+		qglSamplerParameteri( shadowSamplers[i], GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_ );
+		qglSamplerParameteri( shadowSamplers[i], GL_TEXTURE_WRAP_R_, GL_CLAMP_TO_EDGE_ );
 	}
-	ssSamplerParameteri( shadowSamplers[1], GL_TEXTURE_COMPARE_MODE_, GL_COMPARE_REF_TO_TEXTURE_ );
-	ssSamplerParameteri( shadowSamplers[1], GL_TEXTURE_COMPARE_FUNC_, GL_LEQUAL );
+	qglSamplerParameteri( shadowSamplers[1], GL_TEXTURE_COMPARE_MODE_, GL_COMPARE_REF_TO_TEXTURE_ );
+	qglSamplerParameteri( shadowSamplers[1], GL_TEXTURE_COMPARE_FUNC_, GL_LEQUAL );
 
 	for ( int i = 0 ; i < NUM_SOFT_SHADOW_QUALITIES ; i++ ) {
 		if ( !R_CompileSoftShadowProgram( softShadowPrograms[i][0], i, false ) || !R_CompileSoftShadowProgram( softShadowPrograms[i][1], i, true ) ) {
@@ -470,19 +365,19 @@ static const shadowMap_t *RB_GetShadowMap( bool cube, int size ) {
 	qglBindTexture( target, 0 );
 	qglActiveTextureARB( GL_TEXTURE0_ARB + backEnd.glState.currenttmu );
 
-	ssGenFramebuffers( sides, map.framebuffers );
+	qglGenFramebuffers( sides, map.framebuffers );
 	for ( int i = 0 ; i < sides ; i++ ) {
-		ssBindFramebuffer( GL_FRAMEBUFFER_, map.framebuffers[i] );
-		ssFramebufferTexture2D( GL_FRAMEBUFFER_, GL_DEPTH_ATTACHMENT_, cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X_ + i : GL_TEXTURE_2D, map.texture, 0 );
+		qglBindFramebuffer( GL_FRAMEBUFFER_, map.framebuffers[i] );
+		qglFramebufferTexture2D( GL_FRAMEBUFFER_, GL_DEPTH_ATTACHMENT_, cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X_ + i : GL_TEXTURE_2D, map.texture, 0 );
 		qglDrawBuffer( GL_NONE );
 		qglReadBuffer( GL_NONE );
-		if ( ssCheckFramebufferStatus( GL_FRAMEBUFFER_ ) != GL_FRAMEBUFFER_COMPLETE_ ) {
+		if ( qglCheckFramebufferStatus( GL_FRAMEBUFFER_ ) != GL_FRAMEBUFFER_COMPLETE_ ) {
 			common->Warning( "soft shadows not available, shadow map of size %i failed", map.size );
 			softShadowsAvailable = false;
 			break;
 		}
 	}
-	ssBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
 	return &map;
 }
 
@@ -751,7 +646,7 @@ static void RB_DrawShadowMap( const drawSurf_t *occluders, bool clear ) {
 		if ( !lightShadow.sideVisible[side] ) {
 			continue;
 		}
-		ssBindFramebuffer( GL_FRAMEBUFFER_, map->framebuffers[side] );
+		qglBindFramebuffer( GL_FRAMEBUFFER_, map->framebuffers[side] );
 		if ( clear ) {
 			qglClear( GL_DEPTH_BUFFER_BIT );
 		}
@@ -771,7 +666,7 @@ static void RB_DrawShadowMap( const drawSurf_t *occluders, bool clear ) {
 	}
 
 	// back to the view
-	ssBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
 	qglEnable( GL_STENCIL_TEST );
 	qglEnable( GL_SCISSOR_TEST );
 	qglViewport( tr.viewportOffset[0] + backEnd.viewDef->viewport.x1, tr.viewportOffset[1] + backEnd.viewDef->viewport.y1,
@@ -849,13 +744,13 @@ static void RB_SoftShadow_DrawInteraction( const drawInteraction_t *din ) {
 						model[8] * axis[0] + model[9] * axis[1] + model[10] * axis[2],
 						( offset - backEnd.vLight->globalLightOrigin ) * axis );
 	}
-	ssUniform4fv( prog.vertexParms, 17, parms[0].ToFloatPtr() );
+	qglUniform4fv( prog.vertexParms, 17, parms[0].ToFloatPtr() );
 
 	parms[0] = din->diffuseColor;
 	parms[1] = din->specularColor;
 	// the weapon of the player is so close to the view that the pattern of a wide filter would be visible
 	parms[2].Set( R_UsesGlossLighting() ? 1.0f : 0.0f, din->surf->space->weaponDepthHack ? 0.2f : 1.0f, 0, 0 );
-	ssUniform4fv( prog.fragmentParms, 3, parms[0].ToFloatPtr() );
+	qglUniform4fv( prog.fragmentParms, 3, parms[0].ToFloatPtr() );
 
 	GL_SelectTextureNoClient( 1 );
 	din->bumpImage->Bind();
@@ -889,12 +784,12 @@ static void RB_SoftShadow_CreateDrawInteractions( const drawSurf_t *surf ) {
 	for ( int i = 0 ; i < 2 ; i++ ) {
 		qglActiveTextureARB( GL_TEXTURE0_ARB + SHADOW_MAP_UNIT + i );
 		qglBindTexture( target, lightShadow.map->texture );
-		ssBindSampler( SHADOW_MAP_UNIT + i, shadowSamplers[i] );
+		qglBindSampler( SHADOW_MAP_UNIT + i, shadowSamplers[i] );
 	}
 	qglActiveTextureARB( GL_TEXTURE0_ARB + backEnd.glState.currenttmu );
 
-	ssUseProgram( prog.program );
-	ssUniform4fv( prog.shadowParms, 3, lightShadow.parms[0].ToFloatPtr() );
+	qglUseProgram( prog.program );
+	qglUniform4fv( prog.shadowParms, 3, lightShadow.parms[0].ToFloatPtr() );
 
 	qglEnableVertexAttribArrayARB( 8 );
 	qglEnableVertexAttribArrayARB( 9 );
@@ -919,12 +814,12 @@ static void RB_SoftShadow_CreateDrawInteractions( const drawSurf_t *surf ) {
 	qglDisableVertexAttribArrayARB( 10 );
 	qglDisableVertexAttribArrayARB( 11 );
 	qglDisableClientState( GL_COLOR_ARRAY );
-	ssUseProgram( 0 );
+	qglUseProgram( 0 );
 
 	for ( int i = 0 ; i < 2 ; i++ ) {
 		qglActiveTextureARB( GL_TEXTURE0_ARB + SHADOW_MAP_UNIT + i );
 		qglBindTexture( target, 0 );
-		ssBindSampler( SHADOW_MAP_UNIT + i, 0 );
+		qglBindSampler( SHADOW_MAP_UNIT + i, 0 );
 	}
 	qglActiveTextureARB( GL_TEXTURE0_ARB + backEnd.glState.currenttmu );
 	for ( int i = 5 ; i > 0 ; i-- ) {
