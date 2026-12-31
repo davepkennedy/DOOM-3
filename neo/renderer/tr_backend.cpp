@@ -460,6 +460,7 @@ static void	RB_SetBuffer( const void *data ) {
 	backEnd.frameCount = cmd->frameCount;
 
 	qglDrawBuffer( cmd->buffer );
+	backEnd.colorUndefined = true;
 
 	// clear screen for debugging
 	// automatically enable this with several other debug tools
@@ -558,6 +559,8 @@ const void	RB_SwapBuffers( const void *data ) {
 	}
 
     RB_LogComment( "***************** RB_SwapBuffers *****************\n\n\n" );
+
+	RB_EndGPUTimes();
 
 	// don't flip if drawing to front buffer
 	if ( !r_frontBuffer.GetBool() ) {

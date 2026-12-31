@@ -95,6 +95,8 @@ typedef struct glconfig_s {
 	bool				allowR200Path;
 	bool				allowARB2Path;
 
+	int					viewBufferSamples;	// the 3D views use a buffer with multisampling, and the window has none
+
 	bool				isInitialized;
 } glconfig_t;
 

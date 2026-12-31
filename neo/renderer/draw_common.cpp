@@ -542,7 +542,7 @@ void RB_STD_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	// decal surfaces may enable polygon offset
 	qglPolygonOffset( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() );
 
-	GL_State( GLS_DEPTHFUNC_LESS );
+	GL_State( GLS_DEPTHFUNC_LESS | ( backEnd.colorCleared ? GLS_COLORMASK | GLS_ALPHAMASK : 0 ) );
 
 	// Enable stencil test if we are going to be using it for shadows.
 	// If we didn't do this, it would be legal behavior to get z fighting
@@ -1659,6 +1659,25 @@ void RB_STD_LightScale( void ) {
 
 /*
 =============
+RB_NothingAfterGlow
+
+True if the glow can be added together with the color grading
+=============
+*/
+static bool RB_NothingAfterGlow( bool postProcess ) {
+	if ( postProcess || !RB_ViewBufferActive() || !RB_ColorGradingEnabled() || RB_DebugToolsActive() ) {
+		return false;
+	}
+	for ( const viewLight_t *vLight = backEnd.viewDef->viewLights ; vLight ; vLight = vLight->next ) {
+		if ( vLight->lightShader->IsFogLight() || vLight->lightShader->IsBlendLight() ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+=============
 RB_STD_DrawView
 
 =============
@@ -1674,8 +1693,13 @@ void	RB_STD_DrawView( void ) {
 	drawSurfs = (drawSurf_t **)&backEnd.viewDef->drawSurfs[0];
 	numDrawSurfs = backEnd.viewDef->numDrawSurfs;
 
+	RB_GPUTime( backEnd.viewDef->viewEntitys ? "clear" : "2D" );
+
 	// clear the z buffer, set the projection matrix, etc
 	RB_BeginDrawingView();
+	if ( backEnd.viewDef->viewEntitys ) {
+		RB_GPUTime( "depth" );
+	}
 
 	// decide how much overbrighting we are going to do
 	RB_DetermineLightScale();
@@ -1683,6 +1707,10 @@ void	RB_STD_DrawView( void ) {
 	// fill the depth buffer and clear color buffer to black except on
 	// subviews
 	RB_STD_FillDepthBuffer( drawSurfs, numDrawSurfs );
+
+	if ( backEnd.viewDef->viewEntitys ) {
+		RB_GPUTime( "lights" );
+	}
 
 	// main light renderer
 	switch( tr.backEndRenderer ) {
@@ -1712,8 +1740,15 @@ void	RB_STD_DrawView( void ) {
 	// now draw any non-light dependent shading passes
 	RB_ContactShading();
 	RB_Glow_BeginEmissive();
+	if ( backEnd.viewDef->viewEntitys ) {
+		RB_GPUTime( "ambient" );
+	}
 	int	processed = RB_STD_DrawShaderPasses( drawSurfs, numDrawSurfs );
-	RB_Glow_EndEmissive();
+	RB_Glow_EndEmissive( RB_NothingAfterGlow( processed < numDrawSurfs ) );
+
+	if ( backEnd.viewDef->viewEntitys ) {
+		RB_GPUTime( "fog+post" );
+	}
 
 	// fob and blend lights
 	RB_STD_FogAllLights();
@@ -1723,8 +1758,13 @@ void	RB_STD_DrawView( void ) {
 		RB_STD_DrawShaderPasses( drawSurfs+processed, numDrawSurfs-processed );
 	}
 
-	RB_ColorGrading();
-
-	RB_RenderDebugTools( drawSurfs, numDrawSurfs );
+	if ( RB_ViewBufferActive() ) {
+		// the window doesn't have the depth of the view
+		RB_RenderDebugTools( drawSurfs, numDrawSurfs );
+		RB_ColorGrading();
+	} else {
+		RB_ColorGrading();
+		RB_RenderDebugTools( drawSurfs, numDrawSurfs );
+	}
 
 }

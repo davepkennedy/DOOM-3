@@ -125,6 +125,7 @@ renderer_string = ' \
 	draw_glow.cpp \
 	draw_contact.cpp \
 	draw_grade.cpp \
+	draw_viewbuffer.cpp \
 	draw_common.cpp \
 	draw_exp_stub.cpp \
 	draw_nv10.cpp \

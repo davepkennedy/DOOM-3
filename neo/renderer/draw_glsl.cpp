@@ -55,12 +55,29 @@ void		(APIENTRY *qglGenSamplers)( GLsizei n, GLuint *samplers );
 void		(APIENTRY *qglBindSampler)( GLuint unit, GLuint sampler );
 void		(APIENTRY *qglSamplerParameteri)( GLuint sampler, GLenum pname, GLint param );
 void		(APIENTRY *qglDeleteFramebuffers)( GLsizei n, const GLuint *ids );
+void		(APIENTRY *qglGenRenderbuffers)( GLsizei n, GLuint *ids );
+void		(APIENTRY *qglBindRenderbuffer)( GLenum target, GLuint renderbuffer );
+void		(APIENTRY *qglRenderbufferStorageMultisample)( GLenum target, GLsizei samples, GLenum internalFormat, GLsizei width, GLsizei height );
+void		(APIENTRY *qglFramebufferRenderbuffer)( GLenum target, GLenum attachment, GLenum renderbufferTarget, GLuint renderbuffer );
+void		(APIENTRY *qglBlitFramebuffer)( GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter );
+
+static void		(APIENTRY *qglGenQueries_)( GLsizei n, GLuint *ids );
+static void		(APIENTRY *qglQueryCounter)( GLuint id, GLenum target );
+static void		(APIENTRY *qglGetQueryObjectui64v)( GLuint id, GLenum pname, unsigned long long *params );
 
 static const struct {
 	void **			pointer;
 	const char *	name;
 } glslFunctions[] = {
+	{ (void **)&qglGenQueries_, "glGenQueries" },
+	{ (void **)&qglQueryCounter, "glQueryCounter" },
+	{ (void **)&qglGetQueryObjectui64v, "glGetQueryObjectui64v" },
 	{ (void **)&qglCreateShader, "glCreateShader" },
+	{ (void **)&qglGenRenderbuffers, "glGenRenderbuffers" },
+	{ (void **)&qglBindRenderbuffer, "glBindRenderbuffer" },
+	{ (void **)&qglRenderbufferStorageMultisample, "glRenderbufferStorageMultisample" },
+	{ (void **)&qglFramebufferRenderbuffer, "glFramebufferRenderbuffer" },
+	{ (void **)&qglBlitFramebuffer, "glBlitFramebuffer" },
 	{ (void **)&qglShaderSource, "glShaderSource" },
 	{ (void **)&qglCompileShader, "glCompileShader" },
 	{ (void **)&qglGetShaderiv, "glGetShaderiv" },
@@ -86,11 +103,132 @@ static const struct {
 };
 
 /*
+
+  r_showGPUTimes: a time stamp is written at the start of each part of the frame, and read a few frames later so
+  the graphics card doesn't have to wait. Parts with the same name are added together.
+
+*/
+
+static idCVar r_showGPUTimes( "r_showGPUTimes", "0", CVAR_RENDERER | CVAR_INTEGER, "print the average time the graphics card needs for the parts of a frame, every this many frames", 0, 1000 );
+
+static const int	GPU_TIME_FRAMES = 4;
+static const int	MAX_GPU_TIMES = 512;			// in a frame
+static const int	MAX_GPU_TIME_PARTS = 32;
+
+typedef struct {
+	int				num;
+	const char *	names[MAX_GPU_TIMES];
+	GLuint			queries[MAX_GPU_TIMES];
+} gpuTimeFrame_t;
+
+static bool				gpuTimesAvailable = false;
+static gpuTimeFrame_t	gpuTimeFrames[GPU_TIME_FRAMES];
+static int				gpuTimeFrame;
+static int				numGPUTimeParts;
+static const char *		gpuTimePartNames[MAX_GPU_TIME_PARTS];
+static double			gpuTimePartSums[MAX_GPU_TIME_PARTS];
+static int				numGPUTimeSums;				// frames
+
+/*
+==================
+R_InitGPUTimes
+
+Called for each new OpenGL context
+==================
+*/
+static void R_InitGPUTimes( bool available ) {
+	gpuTimesAvailable = available;
+	memset( gpuTimeFrames, 0, sizeof( gpuTimeFrames ) );
+	gpuTimeFrame = numGPUTimeParts = numGPUTimeSums = 0;
+}
+
+/*
+==================
+RB_GPUTime
+
+The name has to be a constant, a part ends where the next one starts
+==================
+*/
+void RB_GPUTime( const char *name ) {
+	if ( !gpuTimesAvailable || r_showGPUTimes.GetInteger() <= 0 ) {
+		return;
+	}
+	gpuTimeFrame_t &frame = gpuTimeFrames[gpuTimeFrame];
+	if ( frame.num >= MAX_GPU_TIMES - ( name ? 1 : 0 ) ) {
+		return;
+	}
+	if ( !frame.queries[0] ) {
+		qglGenQueries_( MAX_GPU_TIMES, frame.queries );
+	}
+	frame.names[frame.num] = name;
+	qglQueryCounter( frame.queries[frame.num], 0x8E28 );	// GL_TIMESTAMP
+	frame.num++;
+}
+
+/*
+==================
+RB_EndGPUTimes
+
+Called at the end of a frame
+==================
+*/
+void RB_EndGPUTimes( void ) {
+	int		i, j;
+
+	if ( !gpuTimesAvailable || r_showGPUTimes.GetInteger() <= 0 ) {
+		return;
+	}
+	RB_GPUTime( NULL );
+
+	gpuTimeFrame = ( gpuTimeFrame + 1 ) % GPU_TIME_FRAMES;
+	gpuTimeFrame_t &frame = gpuTimeFrames[gpuTimeFrame];
+	if ( frame.num < 2 ) {
+		frame.num = 0;
+		return;
+	}
+
+	unsigned long long last = 0;
+	for ( i = 0 ; i < frame.num ; i++ ) {
+		unsigned long long time = 0;
+		qglGetQueryObjectui64v( frame.queries[i], 0x8866, &time );	// GL_QUERY_RESULT
+		if ( i > 0 ) {
+			for ( j = 0 ; j < numGPUTimeParts ; j++ ) {
+				if ( gpuTimePartNames[j] == frame.names[i-1] ) {
+					break;
+				}
+			}
+			if ( j == numGPUTimeParts && j < MAX_GPU_TIME_PARTS ) {
+				gpuTimePartNames[j] = frame.names[i-1];
+				gpuTimePartSums[j] = 0.0;
+				numGPUTimeParts++;
+			}
+			if ( j < numGPUTimeParts ) {
+				gpuTimePartSums[j] += ( time - last ) * 0.000001;
+			}
+		}
+		last = time;
+	}
+	frame.num = 0;
+
+	if ( ++numGPUTimeSums >= r_showGPUTimes.GetInteger() ) {
+		idStr	text;
+		double	total = 0.0;
+		for ( i = 0 ; i < numGPUTimeParts ; i++ ) {
+			text += va( "  %s %.2f", gpuTimePartNames[i], gpuTimePartSums[i] / numGPUTimeSums );
+			total += gpuTimePartSums[i] / numGPUTimeSums;
+		}
+		common->Printf( "GPU msec: total %.2f%s\n", total, text.c_str() );
+		numGPUTimeParts = numGPUTimeSums = 0;
+	}
+}
+
+/*
 ==================
 R_InitGLSL
 ==================
 */
 bool R_InitGLSL( void ) {
+	R_InitGPUTimes( false );
 	if ( !glConfig.allowARB2Path || atof( glConfig.version_string ) < 3.3 ) {
 		return false;
 	}
@@ -101,6 +239,7 @@ bool R_InitGLSL( void ) {
 			return false;
 		}
 	}
+	R_InitGPUTimes( true );
 	return true;
 }
 
@@ -231,7 +370,7 @@ RB_BindViewFramebuffer
 void RB_BindViewFramebuffer( void ) {
 	const idScreenRect &viewport = backEnd.viewDef->viewport;
 
-	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	RB_BindViewTarget();
 	qglViewport( tr.viewportOffset[0] + viewport.x1, tr.viewportOffset[1] + viewport.y1,
 				viewport.x2 - viewport.x1 + 1, viewport.y2 - viewport.y1 + 1 );
 }

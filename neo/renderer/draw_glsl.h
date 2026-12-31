@@ -80,6 +80,11 @@ extern void		(APIENTRY *qglGenSamplers)( GLsizei n, GLuint *samplers );
 extern void		(APIENTRY *qglBindSampler)( GLuint unit, GLuint sampler );
 extern void		(APIENTRY *qglSamplerParameteri)( GLuint sampler, GLenum pname, GLint param );
 extern void		(APIENTRY *qglDeleteFramebuffers)( GLsizei n, const GLuint *ids );
+extern void		(APIENTRY *qglGenRenderbuffers)( GLsizei n, GLuint *ids );
+extern void		(APIENTRY *qglBindRenderbuffer)( GLenum target, GLuint renderbuffer );
+extern void		(APIENTRY *qglRenderbufferStorageMultisample)( GLenum target, GLsizei samples, GLenum internalFormat, GLsizei width, GLsizei height );
+extern void		(APIENTRY *qglFramebufferRenderbuffer)( GLenum target, GLenum attachment, GLenum renderbufferTarget, GLuint renderbuffer );
+extern void		(APIENTRY *qglBlitFramebuffer)( GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter );
 
 // loads the functions for a new OpenGL context, returns false if they are not available
 bool	R_InitGLSL( void );
@@ -106,8 +111,28 @@ void	RB_EndScreenTextures( void );
 void	RB_BeginScreenPasses( void );
 void	RB_EndScreenPasses( void );
 
-// back to the screen, with the viewport of the current view
+// back to the target of the view, with the viewport of the current view
 void	RB_BindViewFramebuffer( void );
 void	RB_DrawScreenTriangle( void );
+
+/*
+
+  draw_viewbuffer.cpp
+
+*/
+
+// the framebuffer the current view is drawn to, use this instead of framebuffer 0
+void	RB_BindViewTarget( void );
+bool	RB_ViewBufferActive( void );
+
+// draw the rest of the view to the window. The whole view has to be written
+void	RB_ViewBuffer_ToWindow( void );
+
+// draw_glow.cpp, for the color grading: images of the view before and after it was blurred
+bool	RB_Glow_GetFinished( GLuint &sceneImage, GLuint &glowImage, idVec4 &parms );
+
+// copies a part of the view to a bound image. The format has to be GL_RGBA8, or for depth GL_DEPTH_COMPONENT24_
+// without and GL_DEPTH24_STENCIL8 with an active view buffer
+void	RB_CopyViewToImage( GLuint image, bool depth, int x, int y, int width, int height );
 
 #endif /* !__DRAW_GLSL_H__ */

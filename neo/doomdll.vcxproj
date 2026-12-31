@@ -1348,6 +1348,7 @@
     <ClCompile Include="renderer\draw_glow.cpp" />
     <ClCompile Include="renderer\draw_contact.cpp" />
     <ClCompile Include="renderer\draw_grade.cpp" />
+    <ClCompile Include="renderer\draw_viewbuffer.cpp" />
     <ClCompile Include="renderer\draw_common.cpp" />
     <ClCompile Include="renderer\draw_nv10.cpp" />
     <ClCompile Include="renderer\draw_nv20.cpp" />

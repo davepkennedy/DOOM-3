@@ -2323,6 +2323,28 @@ void RB_TestImage( void ) {
 
 /*
 =================
+RB_DebugToolsActive
+
+True if RB_RenderDebugTools may draw something
+=================
+*/
+bool RB_DebugToolsActive( void ) {
+	static idCVar *cvars[] = {
+		&r_showLightCount, &r_showShadowCount, &r_showTexturePolarity, &r_showTangentSpace, &r_showVertexColor,
+		&r_showTris, &r_showUnsmoothedTangents, &r_showSurfaceInfo, &r_showEdges, &r_showViewEntitys, &r_showLights,
+		&r_showTextureVectors, &r_showDominantTri, &r_testGamma, &r_testGammaBias, &r_showPortals, &r_showSilhouette,
+		&r_showDepth, &r_showIntensity, &r_showTrace
+	};
+	for ( int i = 0 ; i < sizeof( cvars ) / sizeof( cvars[0] ) ; i++ ) {
+		if ( cvars[i]->GetFloat() != 0.0f ) {
+			return true;
+		}
+	}
+	return r_showNormals.GetFloat() != 0.0f || tr.testImage || rb_numDebugLines || rb_numDebugText || rb_numDebugPolygons;
+}
+
+/*
+=================
 RB_RenderDebugTools
 =================
 */

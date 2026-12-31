@@ -709,6 +709,7 @@ void R_ARB2_Init( void ) {
 	glConfig.allowARB2Path = true;
 
 	bool glslAvailable = R_InitGLSL();
+	R_InitViewBuffer( glslAvailable );
 	R_InitSoftShadows( glslAvailable );
 	R_InitGlow( glslAvailable );
 	R_InitContactShading( glslAvailable );

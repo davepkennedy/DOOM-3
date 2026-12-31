@@ -47,18 +47,26 @@ static idCVar r_colorGradingSaturation( "r_colorGradingSaturation", "1", CVAR_RE
 static idCVar r_colorGradingTint( "r_colorGradingTint", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "how much r_colorGrading makes dark areas cooler and bright areas warmer, 0 = original", 0, 4 );
 
 static bool		gradeAvailable = false;
-static GLuint	gradeProgram;
-static GLint	gradeParms;
+static GLuint	gradePrograms[3];					// drawn over the view, to the window, to the window with glow
+static GLint	gradeParms[3];
 static GLuint	gradeImage;							// copy of the view
 static int		gradeImageSize[2];					// large enough for all views, 0 if not created yet
 
 static const char *gradeFragmentShader =
 	"#define GRADE_PIVOT 0.11\n"
-	"uniform sampler2D image0;\n"
-	"uniform vec4 parms[2];\n"						// contrast, saturation, tint, unused, offset of the view on the screen
+	"uniform sampler2D image0, image1;\n"
+	"uniform vec4 parms[3];\n"						// contrast, saturation, tint, unused, offset of the view on the screen, glow
+	"varying vec2 st;\n"
 	"const vec3 luminance = vec3( 0.3, 0.59, 0.11 );\n"
 	"void main() {\n"
 	"	vec3 original = texelFetch( image0, ivec2( gl_FragCoord.xy - parms[1].xy ), 0 ).xyz;\n"
+	"	float noise = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5;\n"
+	"#ifdef GLOW\n"
+	"	// same as GLOW_DRAW in draw_glow.cpp\n"
+	"	vec3 glow = texture2D( image1, st ).xyz * parms[2].z;\n"
+	"	glow = clamp( glow + noise * min( max( glow.x, max( glow.y, glow.z ) ), 1.0 / 255.0 ), 0.0, 1.0 );\n"
+	"	original += glow * ( 1.0 - original );\n"
+	"#endif\n"
 	"	vec3 c = original;\n"
 	"	float light = dot( c, luminance );\n"
 	"\n"
@@ -80,12 +88,13 @@ static const char *gradeFragmentShader =
 	"	c = clamp( c, 0.0, 1.0 );\n"
 	"\n"
 	"	// noise, because the curve would show steps between dark colors\n"
-	"	float noise = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5;\n"
 	"	c = floor( c * 255.0 + 0.5 + noise * min( abs( c - original ) * 255.0, 1.0 ) ) / 255.0;\n"
+	"#ifndef WINDOW\n"
 	"	vec3 change = abs( c - original );\n"
 	"	if ( max( change.x, max( change.y, change.z ) ) < 0.5 / 255.0 ) {\n"
 	"		discard;\n"									// faster with multisampling
 	"	}\n"
+	"#endif\n"
 	"	gl_FragColor = vec4( c, 1.0 );\n"
 	"}\n";
 
@@ -105,16 +114,35 @@ void R_InitColorGrading( bool glslAvailable ) {
 		return;
 	}
 
-	gradeProgram = R_CreateGLSLProgram( "color grading", "", screenVertexShader, gradeFragmentShader );
-	if ( !gradeProgram ) {
-		return;
+	static const char *defines[3] = { "", "#define WINDOW\n", "#define WINDOW\n#define GLOW\n" };
+	for ( int i = 0 ; i < 3 ; i++ ) {
+		gradePrograms[i] = R_CreateGLSLProgram( "color grading", defines[i], screenVertexShader, gradeFragmentShader );
+		if ( !gradePrograms[i] ) {
+			return;
+		}
+		gradeParms[i] = qglGetUniformLocation( gradePrograms[i], "parms" );
+		qglUseProgram( gradePrograms[i] );
+		qglUniform1i( qglGetUniformLocation( gradePrograms[i], "image0" ), 0 );
+		qglUniform1i( qglGetUniformLocation( gradePrograms[i], "image1" ), 1 );
+		qglUseProgram( 0 );
 	}
-	gradeParms = qglGetUniformLocation( gradeProgram, "parms" );
-	qglUseProgram( gradeProgram );
-	qglUniform1i( qglGetUniformLocation( gradeProgram, "image0" ), 0 );
-	qglUseProgram( 0 );
 	gradeAvailable = true;
 	common->Printf( "color grading available\n" );
+}
+
+/*
+==================
+RB_ColorGradingEnabled
+
+For the current view
+==================
+*/
+bool RB_ColorGradingEnabled( void ) {
+	const viewDef_t *view = backEnd.viewDef;
+
+	// not for 2D views, and mirrors and cameras are a part of the main view
+	return gradeAvailable && r_colorGrading.GetBool() && view->viewEntitys && !view->isSubview
+		&& view->viewport.x2 >= view->viewport.x1 && view->viewport.y2 >= view->viewport.y1;
 }
 
 /*
@@ -127,46 +155,59 @@ Called after everything in the view is drawn
 void RB_ColorGrading( void ) {
 	const viewDef_t *view = backEnd.viewDef;
 
-	if ( !gradeAvailable || !r_colorGrading.GetBool() ) {
-		return;
-	}
-	// not for 2D views, and mirrors and cameras are a part of the main view
-	if ( !view->viewEntitys || view->isSubview ) {
+	if ( !RB_ColorGradingEnabled() ) {
 		return;
 	}
 	int x = tr.viewportOffset[0] + view->viewport.x1;
 	int y = tr.viewportOffset[1] + view->viewport.y1;
 	int width = view->viewport.x2 - view->viewport.x1 + 1;
 	int height = view->viewport.y2 - view->viewport.y1 + 1;
-	if ( width < 1 || height < 1 ) {
-		return;
-	}
 
 	RB_LogComment( "---------- RB_ColorGrading ----------\n" );
 
+	RB_GPUTime( "grade copy" );
 	RB_BeginScreenTextures();
-	if ( width > gradeImageSize[0] || height > gradeImageSize[1] ) {
-		if ( gradeImage ) {
-			qglDeleteTextures( 1, &gradeImage );
+	idVec4 parms[3];
+	GLuint sceneImage, glowImage;
+	int program = RB_ViewBufferActive() ? 1 : 0;
+	if ( RB_Glow_GetFinished( sceneImage, glowImage, parms[2] ) ) {
+		// it has made a copy of the view
+		program = 2;
+		GL_SelectTexture( 1 );
+		qglBindTexture( GL_TEXTURE_2D, glowImage );
+		GL_SelectTexture( 0 );
+		qglBindTexture( GL_TEXTURE_2D, sceneImage );
+	} else {
+		if ( width > gradeImageSize[0] || height > gradeImageSize[1] ) {
+			if ( gradeImage ) {
+				qglDeleteTextures( 1, &gradeImage );
+			}
+			gradeImageSize[0] = Max( width, gradeImageSize[0] );
+			gradeImageSize[1] = Max( height, gradeImageSize[1] );
+			gradeImage = RB_CreateScreenImage( GL_RGBA8, GL_RGB, GL_NEAREST, gradeImageSize[0], gradeImageSize[1] );
 		}
-		gradeImageSize[0] = Max( width, gradeImageSize[0] );
-		gradeImageSize[1] = Max( height, gradeImageSize[1] );
-		gradeImage = RB_CreateScreenImage( GL_RGBA8, GL_RGB, GL_NEAREST, gradeImageSize[0], gradeImageSize[1] );
+		qglBindTexture( GL_TEXTURE_2D, gradeImage );
+		RB_CopyViewToImage( gradeImage, false, x, y, width, height );
 	}
-	qglBindTexture( GL_TEXTURE_2D, gradeImage );
-	qglReadBuffer( GL_BACK );		// screenshots change it
-	qglCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, x, y, width, height );
 
-	idVec4 parms[2];
+	RB_GPUTime( "grade draw" );
 	parms[0].Set( r_colorGradingContrast.GetFloat() * 0.9f, r_colorGradingSaturation.GetFloat() * 0.25f, r_colorGradingTint.GetFloat() * 0.1f, 0.0f );
 	parms[1].Set( x, y, 0.0f, 0.0f );
 
 	RB_BeginScreenPasses();
 	GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
+	if ( program > 0 ) {
+		RB_ViewBuffer_ToWindow();
+	}
 	RB_BindViewFramebuffer();
-	qglUseProgram( gradeProgram );
-	qglUniform4fv( gradeParms, 2, parms[0].ToFloatPtr() );
+	qglUseProgram( gradePrograms[program] );
+	qglUniform4fv( gradeParms[program], program == 2 ? 3 : 2, parms[0].ToFloatPtr() );
 	RB_DrawScreenTriangle();
+	if ( program == 2 ) {
+		GL_SelectTexture( 1 );
+		qglBindTexture( GL_TEXTURE_2D, 0 );
+		GL_SelectTexture( 0 );
+	}
 	RB_EndScreenTextures();
 	RB_EndScreenPasses();
 }

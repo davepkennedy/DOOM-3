@@ -668,6 +668,9 @@ typedef struct {
 	glstate_t			glState;
 
 	int					c_copyFrameBuffer;
+
+	bool				colorUndefined;		// nothing that has to stay was drawn in this frame
+	bool				colorCleared;		// the view is already black, so only the depth has to be written
 } backEndState_t;
 
 
@@ -1346,7 +1349,7 @@ DRAW_GLOW
 
 void	R_InitGlow( bool glslAvailable );
 void	RB_Glow_BeginEmissive( void );
-void	RB_Glow_EndEmissive( void );
+void	RB_Glow_EndEmissive( bool addLater );
 
 /*
 ============================================================
@@ -1369,6 +1372,21 @@ DRAW_GRADE
 
 void	R_InitColorGrading( bool glslAvailable );
 void	RB_ColorGrading( void );
+bool	RB_ColorGradingEnabled( void );
+bool	RB_DebugToolsActive( void );
+
+// draw_viewbuffer.cpp, a multisampled buffer for the 3D views instead of a multisampled window
+void	R_InitViewBuffer( bool glslAvailable );
+void	RB_ViewBuffer_BeginView( void );
+void	RB_ViewBuffer_EndView( void );
+bool	RB_ViewBufferActive( void );
+// before and after reading the last or current view with qglCopyTex*
+void	RB_BeginReadView( int x, int y, int width, int height );
+void	RB_EndReadView( void );
+
+// draw_glsl.cpp, for r_showGPUTimes
+void	RB_GPUTime( const char *name );
+void	RB_EndGPUTimes( void );
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

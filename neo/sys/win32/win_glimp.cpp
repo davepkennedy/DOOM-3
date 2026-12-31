@@ -276,6 +276,9 @@ LONG WINAPI FakeWndProc (
 }
 
 
+static idCVar r_viewBuffer( "r_viewBuffer", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "antialiasing in a buffer of the renderer instead of the window, which is faster. Needs vid_restart" );
+static bool viewBufferSupported = false;
+
 /*
 ==================
 GLW_GetWGLExtensionsWithFakeWindow
@@ -337,6 +340,8 @@ static void GLW_GetWGLExtensionsWithFakeWindow( void ) {
 	HGLRC gRC = wglCreateContext( hDC );
 	wglMakeCurrent( hDC, gRC );
 	GLW_CheckWGLExtensions( hDC );
+	const char *version = (const char *)glGetString( GL_VERSION );
+	viewBufferSupported = version && atof( version ) >= 3.3;
 	wglDeleteContext( gRC );
 	ReleaseDC( hWnd, hDC );
 
@@ -405,8 +410,11 @@ static bool GLW_InitDriver( glimpParms_t parms ) {
 		common->Printf( "succeeded\n" );
 	}
 
+	// the renderer has its own buffer with multisampling, see draw_viewbuffer.cpp
+	glConfig.viewBufferSamples = ( viewBufferSupported && r_viewBuffer.GetBool() ) ? parms.multiSamples : 0;
+
 	// the multisample path uses the wgl 
-	if ( wglChoosePixelFormatARB && parms.multiSamples > 1 ) {
+	if ( wglChoosePixelFormatARB && parms.multiSamples > 1 && !glConfig.viewBufferSamples ) {
 		int		iAttributes[20];
 		FLOAT	fAttributes[] = {0, 0};
 		UINT	numFormats;

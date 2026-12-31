@@ -76,6 +76,7 @@
 		8122586E0912BC79005D34BC /* draw_glow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8122570E0912BC79005D34BC /* draw_glow.cpp */; };
 		8122586E0912BC79005D34BD /* draw_contact.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8122570E0912BC79005D34BD /* draw_contact.cpp */; };
 		8122586E0912BC79005D34BE /* draw_grade.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8122570E0912BC79005D34BE /* draw_grade.cpp */; };
+		8122586E0912BC79005D34BF /* draw_viewbuffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8122570E0912BC79005D34BF /* draw_viewbuffer.cpp */; };
 		8122586F0912BC79005D34B9 /* draw_common.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8122570F0912BC79005D34B9 /* draw_common.cpp */; };
 		812258710912BC79005D34B9 /* draw_exp_stub.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 812257110912BC79005D34B9 /* draw_exp_stub.cpp */; };
 		812258720912BC79005D34B9 /* draw_nv10.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 812257120912BC79005D34B9 /* draw_nv10.cpp */; };
@@ -418,6 +419,7 @@
 		8122570E0912BC79005D34BC /* draw_glow.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = draw_glow.cpp; sourceTree = "<group>"; };
 		8122570E0912BC79005D34BD /* draw_contact.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = draw_contact.cpp; sourceTree = "<group>"; };
 		8122570E0912BC79005D34BE /* draw_grade.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = draw_grade.cpp; sourceTree = "<group>"; };
+		8122570E0912BC79005D34BF /* draw_viewbuffer.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = draw_viewbuffer.cpp; sourceTree = "<group>"; };
 		8122570F0912BC79005D34B9 /* draw_common.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = draw_common.cpp; sourceTree = "<group>"; };
 		812257100912BC79005D34B9 /* draw_exp.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = draw_exp.cpp; sourceTree = "<group>"; };
 		812257110912BC79005D34B9 /* draw_exp_stub.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = draw_exp_stub.cpp; sourceTree = "<group>"; };
@@ -1003,6 +1005,7 @@
 				8122570E0912BC79005D34BC /* draw_glow.cpp */,
 				8122570E0912BC79005D34BD /* draw_contact.cpp */,
 				8122570E0912BC79005D34BE /* draw_grade.cpp */,
+				8122570E0912BC79005D34BF /* draw_viewbuffer.cpp */,
 				8122570F0912BC79005D34B9 /* draw_common.cpp */,
 				812257100912BC79005D34B9 /* draw_exp.cpp */,
 				812257110912BC79005D34B9 /* draw_exp_stub.cpp */,
@@ -1540,6 +1543,7 @@
 				8122586E0912BC79005D34BC /* draw_glow.cpp in Sources */,
 				8122586E0912BC79005D34BD /* draw_contact.cpp in Sources */,
 				8122586E0912BC79005D34BE /* draw_grade.cpp in Sources */,
+				8122586E0912BC79005D34BF /* draw_viewbuffer.cpp in Sources */,
 				8122586F0912BC79005D34B9 /* draw_common.cpp in Sources */,
 				812258710912BC79005D34B9 /* draw_exp_stub.cpp in Sources */,
 				812258720912BC79005D34B9 /* draw_nv10.cpp in Sources */,

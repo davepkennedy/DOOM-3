@@ -76,6 +76,7 @@ typedef struct {
 	GLuint			depthFramebuffer;				// for the first one
 	GLuint			images[3];						// distance, occlusion and distance, blurred horizontally
 	GLuint			framebuffers[3];
+	bool			viewBuffer;					// format of depthImages[1]
 } contactImages_t;
 
 static bool				contactAvailable = false;
@@ -238,7 +239,7 @@ static const contactImages_t *RB_GetContactImages( int width, int height ) {
 	contactImages_t *contact = &contactImages[0];
 
 	for ( i = 0 ; i < MAX_CONTACT_VIEW_SIZES ; i++ ) {
-		if ( contactImages[i].width == width && contactImages[i].height == height ) {
+		if ( contactImages[i].width == width && contactImages[i].height == height && contactImages[i].viewBuffer == RB_ViewBufferActive() ) {
 			contactImages[i].lastUsed = backEnd.frameCount;
 			return &contactImages[i];
 		}
@@ -261,6 +262,11 @@ static const contactImages_t *RB_GetContactImages( int width, int height ) {
 	contact->halfHeight = ( height + 1 ) / 2;
 	contact->depthImages[0] = RB_CreateScreenImage( GL_DEPTH_COMPONENT24_, GL_DEPTH_COMPONENT, GL_NEAREST, contact->halfWidth, contact->halfHeight );
 	contact->depthImages[1] = RB_CreateScreenImage( GL_DEPTH_COMPONENT24_, GL_DEPTH_COMPONENT, GL_NEAREST, width, height );
+	contact->viewBuffer = RB_ViewBufferActive();
+	if ( contact->viewBuffer ) {
+		// it can only be copied with the same format
+		qglTexImage2D( GL_TEXTURE_2D, 0, 0x88F0, width, height, 0, 0x84F9, 0x84FA, NULL );	// GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8
+	}
 	qglGenFramebuffers( 1, &contact->depthFramebuffer );
 	qglBindFramebuffer( GL_FRAMEBUFFER_, contact->depthFramebuffer );
 	qglFramebufferTexture2D( GL_FRAMEBUFFER_, GL_DEPTH_ATTACHMENT_, GL_TEXTURE_2D, contact->depthImages[0], 0 );
@@ -280,7 +286,7 @@ static const contactImages_t *RB_GetContactImages( int width, int height ) {
 			contactAvailable = false;
 		}
 	}
-	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	RB_BindViewTarget();
 	return contact;
 }
 
@@ -321,6 +327,7 @@ void RB_ContactShading( void ) {
 
 	RB_LogComment( "---------- RB_ContactShading ----------\n" );
 
+	RB_GPUTime( "contact depth" );
 	RB_BeginScreenTextures();
 	const contactImages_t *contact = RB_GetContactImages( width, height );
 	if ( !contactAvailable ) {
@@ -343,10 +350,10 @@ void RB_ContactShading( void ) {
 		RB_BeginScreenTextures();
 	} else {
 		qglBindTexture( GL_TEXTURE_2D, depthImage );
-		qglReadBuffer( GL_BACK );		// screenshots change it
-		qglCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, tr.viewportOffset[0] + view->viewport.x1, tr.viewportOffset[1] + view->viewport.y1, width, height );
+		RB_CopyViewToImage( depthImage, true, tr.viewportOffset[0] + view->viewport.x1, tr.viewportOffset[1] + view->viewport.y1, width, height );
 	}
 
+	RB_GPUTime( "contact" );
 	const float *m = view->projectionMatrix;
 	float radius = r_contactShadingSize.GetFloat();
 	idVec4 parms[4];
@@ -369,6 +376,7 @@ void RB_ContactShading( void ) {
 	qglBindFramebuffer( GL_FRAMEBUFFER_, contact->framebuffers[1] );
 	RB_DrawContactPass( CONTACT_BLUR, contact->images[2], parms );
 
+	RB_GPUTime( "contact draw" );
 	RB_BindViewFramebuffer();
 	if ( r_showContactShading.GetBool() ) {
 		parms[3].z = 1.0f;

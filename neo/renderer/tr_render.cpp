@@ -580,11 +580,26 @@ void RB_BeginDrawingView (void) {
 		// some cards may have 7 bit stencil buffers, so don't assume this
 		// should be 128
 		qglClearStencil( 1<<(glConfig.stencilBits-1) );
-		qglClear( GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT );
+
+		// Clearing the color is much faster than drawing everything black, but don't do it if there is something
+		// below the view, like the menu around a model, or a mirror which is drawn before the main view.
+		GLbitfield	colorBit = 0;
+		backEnd.colorCleared = false;
+		if ( ( backEnd.colorUndefined || backEnd.viewDef->isSubview )
+				&& !( backEnd.viewDef->numDrawSurfs > 0 && backEnd.viewDef->drawSurfs[0]->material->GetSort() <= SS_SUBVIEW ) ) {
+			qglClearColor( 0.0f, 0.0f, 0.0f, 1.0f );
+			colorBit = GL_COLOR_BUFFER_BIT;
+			backEnd.colorCleared = true;
+		}
+		qglClear( GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT | colorBit );
 		qglEnable( GL_DEPTH_TEST );
 	} else {
 		qglDisable( GL_DEPTH_TEST );
 		qglDisable( GL_STENCIL_TEST );
+	}
+
+	if ( !backEnd.viewDef->isSubview ) {
+		backEnd.colorUndefined = false;
 	}
 
 	backEnd.glState.faceCulling = -1;		// force face culling to set next time
@@ -879,8 +894,12 @@ void RB_DrawView( const void *data ) {
 
 	RB_ShowOverdraw();
 
+	RB_ViewBuffer_BeginView();
+
 	// render the scene, jumping to the hardware specific interaction renderers
 	RB_STD_DrawView();
+
+	RB_ViewBuffer_EndView();
 
 	// restore the context for 2D drawing if we were stubbing it out
 	if ( r_skipRenderContext.GetBool() && backEnd.viewDef->viewEntitys ) {

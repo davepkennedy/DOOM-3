@@ -377,7 +377,7 @@ static const shadowMap_t *RB_GetShadowMap( bool cube, int size ) {
 			break;
 		}
 	}
-	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	RB_BindViewTarget();
 	return &map;
 }
 
@@ -666,7 +666,7 @@ static void RB_DrawShadowMap( const drawSurf_t *occluders, bool clear ) {
 	}
 
 	// back to the view
-	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	RB_BindViewTarget();
 	qglEnable( GL_STENCIL_TEST );
 	qglEnable( GL_SCISSOR_TEST );
 	qglViewport( tr.viewportOffset[0] + backEnd.viewDef->viewport.x1, tr.viewportOffset[1] + backEnd.viewDef->viewport.y1,
@@ -855,10 +855,14 @@ bool RB_SoftShadow_DrawLight( void ) {
 	}
 
 	// surfaces with noselfshadow are not shadowed by each other
+	RB_GPUTime( "shadow maps" );
 	RB_DrawShadowMap( vLight->globalOccluders, true );
+	RB_GPUTime( "lights" );
 	RB_SoftShadow_CreateDrawInteractions( vLight->localInteractions );
 	if ( vLight->globalInteractions ) {
+		RB_GPUTime( "shadow maps" );
 		RB_DrawShadowMap( vLight->localOccluders, false );
+		RB_GPUTime( "lights" );
 		RB_SoftShadow_CreateDrawInteractions( vLight->globalInteractions );
 	}
 	return true;

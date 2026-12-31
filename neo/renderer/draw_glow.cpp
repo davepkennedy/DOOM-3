@@ -51,6 +51,7 @@ static idCVar r_glowSize( "r_glowSize", "0.8", CVAR_RENDERER | CVAR_ARCHIVE | CV
 static idCVar r_glowHighlights( "r_glowHighlights", "0.3", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "how much r_glow adds to very bright highlights", 0, 1 );
 static idCVar r_showGlow( "r_showGlow", "0", CVAR_RENDERER | CVAR_BOOL, "only show what r_glow adds" );
 
+static const float	GLOW_SCALE = 1.75f;
 static const int	MAX_GLOW_LEVELS = 7;
 static const int	MIN_GLOW_HEIGHT = 12;		// of the smallest image, so the glow has the same size in all resolutions
 static const int	MAX_GLOW_VIEW_SIZES = 3;	// some effects draw a smaller view
@@ -82,6 +83,7 @@ static bool				glowAvailable = false;
 static glowProgram_t	glowPrograms[NUM_GLOW_PROGRAMS];
 static glowImages_t		glowImages[MAX_GLOW_VIEW_SIZES];
 static glowImages_t *	currentGlow;			// images with a copy of the current view
+static const glowImages_t *	finishedGlow;		// not added to the view yet
 
 static const char *glowFragmentShader =
 	"uniform sampler2D image0, image1;\n"
@@ -152,6 +154,7 @@ void R_InitGlow( bool glslAvailable ) {
 
 	glowAvailable = false;
 	currentGlow = NULL;
+	finishedGlow = NULL;
 	memset( glowImages, 0, sizeof( glowImages ) );
 	memset( glowPrograms, 0, sizeof( glowPrograms ) );
 	if ( !glslAvailable ) {
@@ -231,7 +234,7 @@ static glowImages_t *RB_GetGlowImages( int width, int height ) {
 			break;
 		}
 	}
-	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	RB_BindViewTarget();
 	return glow;
 }
 
@@ -244,8 +247,7 @@ static void RB_CopyGlowScene( int index ) {
 	const idScreenRect &viewport = backEnd.viewDef->viewport;
 
 	qglBindTexture( GL_TEXTURE_2D, currentGlow->sceneImages[index] );
-	qglReadBuffer( GL_BACK );		// screenshots change it
-	qglCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, tr.viewportOffset[0] + viewport.x1, tr.viewportOffset[1] + viewport.y1,
+	RB_CopyViewToImage( currentGlow->sceneImages[index], false, tr.viewportOffset[0] + viewport.x1, tr.viewportOffset[1] + viewport.y1,
 							currentGlow->width, currentGlow->height );
 }
 
@@ -260,6 +262,7 @@ void RB_Glow_BeginEmissive( void ) {
 	const viewDef_t *view = backEnd.viewDef;
 
 	currentGlow = NULL;
+	finishedGlow = NULL;
 	if ( !glowAvailable || !r_glow.GetBool() || r_glowStrength.GetFloat() <= 0.0f || r_skipAmbient.GetBool() ) {
 		return;
 	}
@@ -273,6 +276,7 @@ void RB_Glow_BeginEmissive( void ) {
 		return;
 	}
 
+	RB_GPUTime( "glow copy 1" );
 	RB_BeginScreenTextures();
 	currentGlow = RB_GetGlowImages( width, height );
 	if ( glowAvailable ) {
@@ -302,10 +306,11 @@ static void RB_DrawGlowPass( glowProgramType_t type, int imageWidth, int imageHe
 ==================
 RB_Glow_EndEmissive
 
-Called after the shader passes, adds the glow to the screen
+Called after the shader passes, adds the glow to the screen. If nothing else is drawn before the color grading,
+it can do this in one step
 ==================
 */
-void RB_Glow_EndEmissive( void ) {
+void RB_Glow_EndEmissive( bool addLater ) {
 	const glowImages_t *glow = currentGlow;
 	int		i;
 
@@ -315,8 +320,10 @@ void RB_Glow_EndEmissive( void ) {
 
 	RB_LogComment( "---------- RB_Glow_EndEmissive ----------\n" );
 
+	RB_GPUTime( "glow copy 2" );
 	RB_BeginScreenTextures();
 	RB_CopyGlowScene( 1 );
+	RB_GPUTime( "glow blur" );
 
 	RB_BeginScreenPasses();
 	GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
@@ -350,6 +357,16 @@ void RB_Glow_EndEmissive( void ) {
 	}
 
 	// add it to the view, but never above white, so the text on screens stays readable
+	if ( addLater && !r_showGlow.GetBool() ) {
+		finishedGlow = glow;
+		RB_BindViewFramebuffer();
+		RB_EndScreenTextures();
+		RB_EndScreenPasses();
+		currentGlow = NULL;
+		return;
+	}
+
+	RB_GPUTime( "glow add" );
 	RB_BindViewFramebuffer();
 	if ( r_showGlow.GetBool() ) {
 		GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
@@ -357,10 +374,28 @@ void RB_Glow_EndEmissive( void ) {
 		GL_State( GLS_SRCBLEND_ONE_MINUS_DST_COLOR | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
 	}
 	qglBindTexture( GL_TEXTURE_2D, glow->levelImages[0] );
-	RB_DrawGlowPass( GLOW_DRAW, glow->levelSize[0][0], glow->levelSize[0][1], r_glowStrength.GetFloat() * 1.75f );
+	RB_DrawGlowPass( GLOW_DRAW, glow->levelSize[0][0], glow->levelSize[0][1], r_glowStrength.GetFloat() * GLOW_SCALE );
 
 	// back to the view
 	RB_EndScreenTextures();
 	RB_EndScreenPasses();
 	currentGlow = NULL;
+}
+
+/*
+==================
+RB_Glow_GetFinished
+
+Returns false if there is no glow that still has to be added
+==================
+*/
+bool RB_Glow_GetFinished( GLuint &sceneImage, GLuint &glowImage, idVec4 &parms ) {
+	if ( !finishedGlow ) {
+		return false;
+	}
+	sceneImage = finishedGlow->sceneImages[1];
+	glowImage = finishedGlow->levelImages[0];
+	parms.Set( 1.0f / finishedGlow->levelSize[0][0], 1.0f / finishedGlow->levelSize[0][1], r_glowStrength.GetFloat() * GLOW_SCALE, 0.0f );
+	finishedGlow = NULL;
+	return true;
 }
