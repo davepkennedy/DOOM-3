@@ -1723,6 +1723,8 @@ void	RB_STD_DrawView( void ) {
 		RB_STD_DrawShaderPasses( drawSurfs+processed, numDrawSurfs-processed );
 	}
 
+	RB_ColorGrading();
+
 	RB_RenderDebugTools( drawSurfs, numDrawSurfs );
 
 }

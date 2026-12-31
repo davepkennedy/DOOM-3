@@ -1358,6 +1358,17 @@ DRAW_CONTACT
 
 void	R_InitContactShading( bool glslAvailable );
 void	RB_ContactShading( void );
+
+/*
+============================================================
+
+DRAW_GRADE
+
+============================================================
+*/
+
+void	R_InitColorGrading( bool glslAvailable );
+void	RB_ColorGrading( void );
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

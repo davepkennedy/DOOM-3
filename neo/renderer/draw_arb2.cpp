@@ -712,5 +712,6 @@ void R_ARB2_Init( void ) {
 	R_InitSoftShadows( glslAvailable );
 	R_InitGlow( glslAvailable );
 	R_InitContactShading( glslAvailable );
+	R_InitColorGrading( glslAvailable );
 }
 
