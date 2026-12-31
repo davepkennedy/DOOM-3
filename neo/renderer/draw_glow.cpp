@@ -83,13 +83,6 @@ static glowProgram_t	glowPrograms[NUM_GLOW_PROGRAMS];
 static glowImages_t		glowImages[MAX_GLOW_VIEW_SIZES];
 static glowImages_t *	currentGlow;			// images with a copy of the current view
 
-static const char *glowVertexShader =
-	"varying vec2 st;\n"
-	"void main() {\n"
-	"	st = gl_Vertex.xy * 0.5 + 0.5;\n"
-	"	gl_Position = gl_Vertex;\n"
-	"}\n";
-
 static const char *glowFragmentShader =
 	"uniform sampler2D image0, image1;\n"
 	"uniform vec4 parms;\n"			// x, y = size of a pixel of image0, z, w = see below
@@ -168,7 +161,7 @@ void R_InitGlow( bool glslAvailable ) {
 
 	for ( int i = 0 ; i < NUM_GLOW_PROGRAMS ; i++ ) {
 		glowProgram_t &prog = glowPrograms[i];
-		prog.program = R_CreateGLSLProgram( "glow", defines[i], glowVertexShader, glowFragmentShader );
+		prog.program = R_CreateGLSLProgram( "glow", defines[i], screenVertexShader, glowFragmentShader );
 		if ( !prog.program ) {
 			return;
 		}
@@ -180,24 +173,6 @@ void R_InitGlow( bool glslAvailable ) {
 	}
 	glowAvailable = true;
 	common->Printf( "glow available\n" );
-}
-
-/*
-==================
-RB_CreateGlowImage
-==================
-*/
-static GLuint RB_CreateGlowImage( int format, int width, int height ) {
-	GLuint image;
-
-	qglGenTextures( 1, &image );
-	qglBindTexture( GL_TEXTURE_2D, image );
-	qglTexImage2D( GL_TEXTURE_2D, 0, format, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL );
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE_ );
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_ );
-	return image;
 }
 
 /*
@@ -232,7 +207,7 @@ static glowImages_t *RB_GetGlowImages( int width, int height ) {
 	glow->height = height;
 	glow->lastUsed = backEnd.frameCount;
 	for ( i = 0 ; i < 2 ; i++ ) {
-		glow->sceneImages[i] = RB_CreateGlowImage( GL_RGBA8, width, height );
+		glow->sceneImages[i] = RB_CreateScreenImage( GL_RGBA8, GL_RGB, GL_LINEAR, width, height );
 	}
 	for ( i = 0 ; i < MAX_GLOW_LEVELS ; i++ ) {
 		width = Max( ( width + 1 ) / 2, 1 );
@@ -242,7 +217,7 @@ static glowImages_t *RB_GetGlowImages( int width, int height ) {
 		}
 		glow->levelSize[i][0] = width;
 		glow->levelSize[i][1] = height;
-		glow->levelImages[i] = RB_CreateGlowImage( GL_R11F_G11F_B10F_, width, height );
+		glow->levelImages[i] = RB_CreateScreenImage( GL_R11F_G11F_B10F_, GL_RGB, GL_LINEAR, width, height );
 	}
 	glow->numLevels = i;
 
@@ -276,30 +251,6 @@ static void RB_CopyGlowScene( int index ) {
 
 /*
 ==================
-RB_BeginGlowTextures
-
-The images of the glow are not known to the image manager
-==================
-*/
-static void RB_BeginGlowTextures( void ) {
-	GL_SelectTexture( 1 );
-	globalImages->BindNull();
-	GL_SelectTexture( 0 );
-	globalImages->BindNull();
-}
-
-/*
-==================
-RB_EndGlowTextures
-==================
-*/
-static void RB_EndGlowTextures( void ) {
-	qglBindTexture( GL_TEXTURE_2D, 0 );
-	globalImages->BindNull();
-}
-
-/*
-==================
 RB_Glow_BeginEmissive
 
 Called before the shader passes that don't depend on lights
@@ -322,14 +273,14 @@ void RB_Glow_BeginEmissive( void ) {
 		return;
 	}
 
-	RB_BeginGlowTextures();
+	RB_BeginScreenTextures();
 	currentGlow = RB_GetGlowImages( width, height );
 	if ( glowAvailable ) {
 		RB_CopyGlowScene( 0 );
 	} else {
 		currentGlow = NULL;
 	}
-	RB_EndGlowTextures();
+	RB_EndScreenTextures();
 }
 
 /*
@@ -344,11 +295,7 @@ static void RB_DrawGlowPass( glowProgramType_t type, int imageWidth, int imageHe
 
 	qglUseProgram( glowPrograms[type].program );
 	qglUniform4fv( glowPrograms[type].parms, 1, parms.ToFloatPtr() );
-	qglBegin( GL_TRIANGLES );
-	qglVertex2f( -1.0f, -1.0f );
-	qglVertex2f( 3.0f, -1.0f );
-	qglVertex2f( -1.0f, 3.0f );
-	qglEnd();
+	RB_DrawScreenTriangle();
 }
 
 /*
@@ -368,12 +315,10 @@ void RB_Glow_EndEmissive( void ) {
 
 	RB_LogComment( "---------- RB_Glow_EndEmissive ----------\n" );
 
-	RB_BeginGlowTextures();
+	RB_BeginScreenTextures();
 	RB_CopyGlowScene( 1 );
 
-	qglDisable( GL_STENCIL_TEST );
-	qglDisable( GL_SCISSOR_TEST );
-	qglDisable( GL_CULL_FACE );
+	RB_BeginScreenPasses();
 	GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
 
 	// find the lights
@@ -405,9 +350,7 @@ void RB_Glow_EndEmissive( void ) {
 	}
 
 	// add it to the view, but never above white, so the text on screens stays readable
-	const viewDef_t *view = backEnd.viewDef;
-	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
-	qglViewport( tr.viewportOffset[0] + view->viewport.x1, tr.viewportOffset[1] + view->viewport.y1, glow->width, glow->height );
+	RB_BindViewFramebuffer();
 	if ( r_showGlow.GetBool() ) {
 		GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
 	} else {
@@ -417,12 +360,7 @@ void RB_Glow_EndEmissive( void ) {
 	RB_DrawGlowPass( GLOW_DRAW, glow->levelSize[0][0], glow->levelSize[0][1], r_glowStrength.GetFloat() * 1.75f );
 
 	// back to the view
-	qglUseProgram( 0 );
-	RB_EndGlowTextures();
-	qglEnable( GL_STENCIL_TEST );
-	qglEnable( GL_SCISSOR_TEST );
-	backEnd.glState.faceCulling = CT_TWO_SIDED;
-	GL_Cull( CT_FRONT_SIDED );
-	backEnd.currentSpace = NULL;
+	RB_EndScreenTextures();
+	RB_EndScreenPasses();
 	currentGlow = NULL;
 }

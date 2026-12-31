@@ -1347,6 +1347,17 @@ DRAW_GLOW
 void	R_InitGlow( bool glslAvailable );
 void	RB_Glow_BeginEmissive( void );
 void	RB_Glow_EndEmissive( void );
+
+/*
+============================================================
+
+DRAW_CONTACT
+
+============================================================
+*/
+
+void	R_InitContactShading( bool glslAvailable );
+void	RB_ContactShading( void );
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

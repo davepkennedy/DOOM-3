@@ -148,3 +148,105 @@ GLuint R_CreateGLSLProgram( const char *name, const char *defines, const char *v
 	}
 	return program;
 }
+
+const char *screenVertexShader =
+	"varying vec2 st;\n"
+	"void main() {\n"
+	"	st = gl_Vertex.xy * 0.5 + 0.5;\n"
+	"	gl_Position = gl_Vertex;\n"
+	"}\n";
+
+/*
+==================
+RB_CreateScreenImage
+
+Leaves the image bound to the active texture unit
+==================
+*/
+GLuint RB_CreateScreenImage( int internalFormat, int format, int filter, int width, int height ) {
+	GLuint image;
+
+	qglGenTextures( 1, &image );
+	qglBindTexture( GL_TEXTURE_2D, image );
+	qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, width, height, 0, format, format == GL_DEPTH_COMPONENT ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE, NULL );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE_ );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_ );
+	return image;
+}
+
+/*
+==================
+RB_BeginScreenTextures
+==================
+*/
+void RB_BeginScreenTextures( void ) {
+	GL_SelectTexture( 1 );
+	globalImages->BindNull();
+	GL_SelectTexture( 0 );
+	globalImages->BindNull();
+}
+
+/*
+==================
+RB_EndScreenTextures
+==================
+*/
+void RB_EndScreenTextures( void ) {
+	qglBindTexture( GL_TEXTURE_2D, 0 );
+	globalImages->BindNull();
+}
+
+/*
+==================
+RB_BeginScreenPasses
+==================
+*/
+void RB_BeginScreenPasses( void ) {
+	qglDisable( GL_STENCIL_TEST );
+	qglDisable( GL_SCISSOR_TEST );
+	qglDisable( GL_CULL_FACE );
+}
+
+/*
+==================
+RB_EndScreenPasses
+==================
+*/
+void RB_EndScreenPasses( void ) {
+	qglUseProgram( 0 );
+	qglEnable( GL_STENCIL_TEST );
+	qglEnable( GL_SCISSOR_TEST );
+	backEnd.glState.faceCulling = CT_TWO_SIDED;
+	GL_Cull( CT_FRONT_SIDED );
+	backEnd.currentSpace = NULL;
+}
+
+/*
+==================
+RB_BindViewFramebuffer
+==================
+*/
+void RB_BindViewFramebuffer( void ) {
+	const idScreenRect &viewport = backEnd.viewDef->viewport;
+
+	qglBindFramebuffer( GL_FRAMEBUFFER_, 0 );
+	qglViewport( tr.viewportOffset[0] + viewport.x1, tr.viewportOffset[1] + viewport.y1,
+				viewport.x2 - viewport.x1 + 1, viewport.y2 - viewport.y1 + 1 );
+}
+
+/*
+==================
+RB_DrawScreenTriangle
+
+Covers the current viewport
+==================
+*/
+void RB_DrawScreenTriangle( void ) {
+	qglBegin( GL_TRIANGLES );
+	qglVertex2f( -1.0f, -1.0f );
+	qglVertex2f( 3.0f, -1.0f );
+	qglVertex2f( -1.0f, 3.0f );
+	qglEnd();
+}

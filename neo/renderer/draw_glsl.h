@@ -54,6 +54,8 @@ If you have questions concerning this license or the applicable additional terms
 #define GL_TEXTURE_WRAP_R_				0x8072
 #define GL_COLOR_ATTACHMENT0_			0x8CE0
 #define GL_R11F_G11F_B10F_				0x8C3A
+#define GL_R32F_						0x822E
+#define GL_RG16F_						0x822F
 
 extern GLuint	(APIENTRY *qglCreateShader)( GLenum type );
 extern void		(APIENTRY *qglShaderSource)( GLuint shader, GLsizei count, const char **string, const GLint *length );
@@ -85,5 +87,27 @@ bool	R_InitGLSL( void );
 // compiles a program, with the defines in front of both shaders. The attributes 8 to 11 are attrTexCoord,
 // attrTangent, attrBitangent and attrNormal. Prints the errors and returns 0 if it fails
 GLuint	R_CreateGLSLProgram( const char *name, const char *defines, const char *vertexShader, const char *fragmentShader );
+
+/*
+
+  Effects that cover the screen. Their images are not known to the image manager: only bind them between
+  RB_BeginScreenTextures and RB_EndScreenTextures, and leave all units except 0 unbound.
+
+*/
+
+// vertex shader for RB_DrawScreenTriangle, writes the texture coordinate to the varying vec2 st
+extern const char *screenVertexShader;
+
+GLuint	RB_CreateScreenImage( int internalFormat, int format, int filter, int width, int height );
+void	RB_BeginScreenTextures( void );
+void	RB_EndScreenTextures( void );
+
+// changes the GL state for drawing full screen, and back to what the view expects
+void	RB_BeginScreenPasses( void );
+void	RB_EndScreenPasses( void );
+
+// back to the screen, with the viewport of the current view
+void	RB_BindViewFramebuffer( void );
+void	RB_DrawScreenTriangle( void );
 
 #endif /* !__DRAW_GLSL_H__ */

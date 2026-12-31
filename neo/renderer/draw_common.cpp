@@ -1710,6 +1710,7 @@ void	RB_STD_DrawView( void ) {
 	RB_STD_LightScale();
 
 	// now draw any non-light dependent shading passes
+	RB_ContactShading();
 	RB_Glow_BeginEmissive();
 	int	processed = RB_STD_DrawShaderPasses( drawSurfs, numDrawSurfs );
 	RB_Glow_EndEmissive();
