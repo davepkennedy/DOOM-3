@@ -157,6 +157,24 @@ static const char *glossInteractionProgram =
 	"MUL result.color, diffuse, fragment.color;\n"
 	"END\n";
 
+/*
+==================
+R_UsesOriginalInteraction
+==================
+*/
+bool R_UsesOriginalInteraction( void ) {
+	return originalInteraction;
+}
+
+/*
+==================
+R_UsesGlossLighting
+==================
+*/
+bool R_UsesGlossLighting( void ) {
+	return r_glossLighting.GetBool() && originalInteraction && glossVertexProgram && glossFragmentProgram;
+}
+
 static void cg_error_callback( void ) {
 	CGerror i = cgGetError();
 	common->Printf( "Cg error (%d): %s\n", i, cgGetErrorString(i) );
@@ -275,8 +293,7 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	if ( r_testARBProgram.GetBool() ) {
 		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_TEST );
 		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_TEST );
-	} else if ( r_glossLighting.GetBool() && originalInteraction && glossVertexProgram && glossFragmentProgram
-				&& !backEnd.vLight->lightShader->IsAmbientLight() ) {
+	} else if ( R_UsesGlossLighting() && !backEnd.vLight->lightShader->IsAmbientLight() ) {
 		// ambient lights have no direction and no highlights
 		qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_GLOSS_INTERACTION );
 		qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, FPROG_GLOSS_INTERACTION );
@@ -412,7 +429,9 @@ void RB_ARB2_DrawInteractions( void ) {
 			qglStencilFunc( GL_ALWAYS, 128, 255 );
 		}
 
-		if ( r_useShadowVertexProgram.GetBool() ) {
+		if ( RB_SoftShadow_DrawLight() ) {
+			// done, only the translucent surfaces are left
+		} else if ( r_useShadowVertexProgram.GetBool() ) {
 			qglEnable( GL_VERTEX_PROGRAM_ARB );
 			qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, VPROG_STENCIL_SHADOW );
 			RB_StencilShadowPass( vLight->globalShadows );
@@ -687,5 +706,7 @@ void R_ARB2_Init( void ) {
 	common->Printf( "---------------------------------\n" );
 
 	glConfig.allowARB2Path = true;
+
+	R_InitSoftShadows();
 }
 

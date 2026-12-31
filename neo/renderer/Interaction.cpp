@@ -808,6 +808,37 @@ bool idInteraction::CullInteractionByViewFrustum( const idFrustum &viewFrustum )
 
 /*
 ====================
+idInteraction::CreateShadowTris
+====================
+*/
+void idInteraction::CreateShadowTris( surfaceInteraction_t *sint, const idRenderModel *model ) {
+	// use the turbo shadow path
+	shadowGen_t shadowGen = SG_DYNAMIC;
+
+	// really large models, like outside terrain meshes, should use
+	// the more exactly culled static shadow path instead of the turbo shadow path.
+	// FIXME: this is a HACK, we should probably have a material flag.
+	idBounds bounds = model->Bounds( &entityDef->parms );
+	if ( bounds[1][0] - bounds[0][0] > 3000 ) {
+		shadowGen = SG_STATIC;
+	}
+
+	// this is the only place during gameplay (outside the utilities) that R_CreateShadowVolume() is called
+	sint->shadowTris = R_CreateShadowVolume( entityDef, sint->ambientTris, lightDef, shadowGen, sint->cullInfo );
+	sint->shadowState = SHADOW_CREATED;
+	if ( sint->shadowTris ) {
+		if ( sint->shader->Coverage() != MC_OPAQUE || ( !r_skipSuppress.GetBool() && entityDef->parms.suppressSurfaceInViewID ) ) {
+			// if any surface is a shadow-casting perforated or translucent surface, or the
+			// base surface is suppressed in the view (world weapon shadows) we can't use
+			// the external shadow optimizations because we can see through some of the faces
+			sint->shadowTris->numShadowIndexesNoCaps = sint->shadowTris->numIndexes;
+			sint->shadowTris->numShadowIndexesNoFrontCaps = sint->shadowTris->numIndexes;
+		}
+	}
+}
+
+/*
+====================
 idInteraction::CreateInteraction
 
 Called when a entityDef and a lightDef are both present in a
@@ -834,16 +865,6 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 	if ( R_CullLocalBox( bounds, entityDef->modelMatrix, 6, lightDef->frustum ) ) {
 		MakeEmpty();
 		return;
-	}
-
-	// use the turbo shadow path
-	shadowGen_t shadowGen = SG_DYNAMIC;
-
-	// really large models, like outside terrain meshes, should use
-	// the more exactly culled static shadow path instead of the turbo shadow path.
-	// FIXME: this is a HACK, we should probably have a material flag.
-	if ( bounds[1][0] - bounds[0][0] > 3000 ) {
-		shadowGen = SG_STATIC;
 	}
 
 	//
@@ -909,20 +930,14 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 
 			// if the light has an optimized shadow volume, don't create shadows for any models that are part of the base areas
 			if ( lightDef->parms.prelightModel == NULL || !model->IsStaticWorldModel() || !r_useOptimizedShadows.GetBool() ) {
-
-				// this is the only place during gameplay (outside the utilities) that R_CreateShadowVolume() is called
-				sint->shadowTris = R_CreateShadowVolume( entityDef, tri, lightDef, shadowGen, sint->cullInfo );
-				if ( sint->shadowTris ) {
-					if ( shader->Coverage() != MC_OPAQUE || ( !r_skipSuppress.GetBool() && entityDef->parms.suppressSurfaceInViewID ) ) {
-						// if any surface is a shadow-casting perforated or translucent surface, or the
-						// base surface is suppressed in the view (world weapon shadows) we can't use
-						// the external shadow optimizations because we can see through some of the faces
-						sint->shadowTris->numShadowIndexesNoCaps = sint->shadowTris->numIndexes;
-						sint->shadowTris->numShadowIndexesNoFrontCaps = sint->shadowTris->numIndexes;
-					}
+				sint->shadowState = SHADOW_DEFERRED;
+				if ( !R_UseSoftShadows() ) {
+					CreateShadowTris( sint, model );
 				}
-				interactionGenerated = true;
+			} else {
+				sint->shadowState = SHADOW_PRELIGHT;
 			}
+			interactionGenerated = true;
 		}
 
 		// free the cull information when it's no longer needed
@@ -1012,6 +1027,55 @@ static bool R_PotentiallyInsideInfiniteShadow( const srfTriangles_t *occluder,
 
 /*
 ==================
+idInteraction::AddOccluder
+
+Adds a surface that casts a shadow to the light for r_softShadows
+==================
+*/
+void idInteraction::AddOccluder( surfaceInteraction_t *sint ) {
+	viewLight_t *vLight = lightDef->viewLight;
+
+	if ( sint->shadowState == SHADOW_NONE ) {
+		return;
+	}
+
+	// check for view specific shadow suppression (player shadows, etc)
+	if ( !r_skipSuppress.GetBool() ) {
+		if ( entityDef->parms.suppressShadowInViewID &&
+			entityDef->parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
+			return;
+		}
+		if ( entityDef->parms.suppressShadowInLightID &&
+			entityDef->parms.suppressShadowInLightID == lightDef->parms.lightId ) {
+			return;
+		}
+	}
+
+	srfTriangles_t *tri = sint->ambientTris;
+	if ( !tri->ambientCache ) {
+		if ( !R_CreateAmbientCache( tri, sint->shader->ReceivesLighting() ) ) {
+			// skip if we were out of vertex memory
+			return;
+		}
+	}
+	vertexCache.Touch( tri->ambientCache );
+
+	if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
+		vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
+	}
+	if ( tri->indexCache ) {
+		vertexCache.Touch( tri->indexCache );
+	}
+
+	// the material is only needed for the holes in perforated surfaces
+	const idMaterial *shader = ( sint->shader->Coverage() == MC_PERFORATED ) ? sint->shader : NULL;
+
+	R_LinkLightSurf( sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ) ? &vLight->localOccluders : &vLight->globalOccluders,
+		tri, entityDef->viewEntity, lightDef, shader, vLight->scissorRect, false );
+}
+
+/*
+==================
 idInteraction::AddActiveInteraction
 
 Create and add any necessary light and shadow triangles
@@ -1090,6 +1154,7 @@ void idInteraction::AddActiveInteraction( void ) {
 	lightScissor.Intersect( vEntity->scissorRect );
 
 	bool lightScissorsEmpty = lightScissor.IsEmpty();
+	bool softShadows = R_UseSoftShadows();
 
 	// for each surface of this entity / light interaction
 	for ( int i = 0; i < numSurfaces; i++ ) {
@@ -1167,6 +1232,20 @@ void idInteraction::AddActiveInteraction( void ) {
 							vEntity, lightDef, shader, lightScissor, false );
 					}
 				}
+			}
+		}
+
+		// soft shadows use the surface itself
+		if ( softShadows ) {
+			AddOccluder( sint );
+			continue;
+		}
+
+		// the shadow volume is missing if soft shadows were on when the interaction was created
+		if ( sint->shadowState == SHADOW_DEFERRED ) {
+			CreateShadowTris( sint, model );
+			if ( sint->lightTris != LIGHT_TRIS_DEFERRED ) {
+				R_FreeInteractionCullInfo( sint->cullInfo );
 			}
 		}
 

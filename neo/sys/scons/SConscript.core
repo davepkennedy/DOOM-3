@@ -120,6 +120,7 @@ renderer_string = ' \
 	cg_explicit.cpp \
 	draw_arb.cpp \
 	draw_arb2.cpp \
+	draw_softshadow.cpp \
 	draw_common.cpp \
 	draw_exp_stub.cpp \
 	draw_nv10.cpp \

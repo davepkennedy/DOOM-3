@@ -332,6 +332,11 @@ typedef struct viewLight_s {
 	const struct drawSurf_s	*localShadows;				// don't shadow local Surfaces
 	const struct drawSurf_s	*globalInteractions;		// get shadows from everything
 	const struct drawSurf_s	*translucentInteractions;	// get shadows from everything
+
+	// used instead of globalShadows and localShadows with r_softShadows
+	bool					originInsideLight;			// globalLightOrigin is inside of the light volume
+	const struct drawSurf_s	*globalOccluders;
+	const struct drawSurf_s	*localOccluders;
 } viewLight_t;
 
 
@@ -1316,6 +1321,20 @@ void	RB_NV20_DrawInteractions( void );
 
 void	R_ARB2_Init( void );
 void	RB_ARB2_DrawInteractions( void );
+bool	R_UsesOriginalInteraction( void );
+bool	R_UsesGlossLighting( void );
+
+/*
+============================================================
+
+DRAW_SOFTSHADOW
+
+============================================================
+*/
+
+void	R_InitSoftShadows( void );
+bool	R_UseSoftShadows( void );
+bool	RB_SoftShadow_DrawLight( void );
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

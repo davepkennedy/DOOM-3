@@ -61,6 +61,15 @@ typedef struct {
 } srfCullInfo_t;
 
 
+// how a surface casts shadows
+enum {
+	SHADOW_NONE,
+	SHADOW_DEFERRED,			// shadowTris have not been created yet
+	SHADOW_CREATED,				// shadowTris are valid, or NULL if the shadow volume is empty
+	SHADOW_PRELIGHT				// in the optimized shadow volume of the light
+};
+
+
 typedef struct {		
 	// if lightTris == LIGHT_TRIS_DEFERRED, then the calculation of the
 	// lightTris has been deferred, and must be done if ambientTris is visible
@@ -74,6 +83,9 @@ typedef struct {
 	srfTriangles_t *		ambientTris;
 
 	const idMaterial *		shader;
+
+	// SHADOW_DEFERRED until the shadow volume is needed, which is never the case with r_softShadows
+	int						shadowState;
 
 	int						expCulled;			// only for the experimental shadow buffer renderer
 
@@ -161,6 +173,12 @@ private:
 private:
 	// actually create the interaction
 	void					CreateInteraction( const idRenderModel *model );
+
+	// create the shadow volume of a surface
+	void					CreateShadowTris( surfaceInteraction_t *sint, const idRenderModel *model );
+
+	// add a surface that casts a shadow to the light, for r_softShadows
+	void					AddOccluder( surfaceInteraction_t *sint );
 
 	// unlink from entity and light lists
 	void					Unlink( void );

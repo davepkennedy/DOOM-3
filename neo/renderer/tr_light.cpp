@@ -488,6 +488,14 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	// see if the light center is in view, which will allow us to cull invisible shadows
 	vLight->viewSeesGlobalLightOrigin = R_PointInFrustum( light->globalLightOrigin, tr.viewDef->frustum, 4 );
 
+	// r_softShadows needs all directions if the light is in the middle
+	vLight->originInsideLight = true;
+	for ( int i = 0 ; i < 6 ; i++ ) {
+		if ( light->frustum[i].Distance( light->globalLightOrigin ) > -1.0f ) {
+			vLight->originInsideLight = false;
+		}
+	}
+
 	// copy data used by backend
 	vLight->globalLightOrigin = light->globalLightOrigin;
 	vLight->lightProject[0] = light->lightProject[0];
@@ -1009,7 +1017,7 @@ void R_AddLightSurfaces( void ) {
 		}
 
 		// add the prelight shadows for the static world geometry
-		if ( light->parms.prelightModel && r_useOptimizedShadows.GetBool() ) {
+		if ( light->parms.prelightModel && r_useOptimizedShadows.GetBool() && !R_UseSoftShadows() ) {
 
 			if ( !light->parms.prelightModel->NumSurfaces() ) {
 				common->Error( "no surfs in prelight model '%s'", light->parms.prelightModel->Name() );
